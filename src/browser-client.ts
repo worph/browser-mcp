@@ -182,19 +182,6 @@ export class BrowserClient {
     return this.browser !== null && this.browser.isConnected();
   }
 
-  getStatus(): BrowserStatus {
-    if (!this.isRunning() || !this.page) {
-      return { running: false, url: null, title: null, viewport: null };
-    }
-    const config = getConfig();
-    return {
-      running: true,
-      url: this.page.url(),
-      title: null, // title() is async, handled separately
-      viewport: config.browser.viewport,
-    };
-  }
-
   async getStatusAsync(): Promise<BrowserStatus> {
     if (!this.isRunning() || !this.page) {
       return { running: false, url: null, title: null, viewport: null };
@@ -432,12 +419,6 @@ export class BrowserClient {
     }, pageId);
   }
 
-  async getPageContent(pageId?: string): Promise<string> {
-    return this.withPage(async (page) => {
-      return await page.content();
-    }, pageId);
-  }
-
   async waitFor(selector: string, options?: { state?: "attached" | "detached" | "visible" | "hidden"; timeout?: number }, pageId?: string): Promise<{ success: true }> {
     return this.withPage(async (page) => {
       await page.locator(selector).waitFor(options);
@@ -472,13 +453,6 @@ export class BrowserClient {
       this.consoleLogs = [];
     }
     return logs;
-  }
-
-  async pdf(pageId?: string): Promise<string> {
-    return this.withPage(async (page) => {
-      const buffer = await page.pdf();
-      return buffer.toString("base64");
-    }, pageId);
   }
 
   async getCookies(urls?: string[]): Promise<unknown[]> {

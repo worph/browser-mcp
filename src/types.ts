@@ -68,11 +68,6 @@ export const AppConfigSchema = z.object({
   vnc: VncConfigSchema.default({}),
 });
 
-export type BrowserConfig = z.infer<typeof BrowserConfigSchema>;
-export type PagesConfig = z.infer<typeof PagesConfigSchema>;
-export type ScreencastConfig = z.infer<typeof ScreencastConfigSchema>;
-export type PageCollectorMode = z.infer<typeof PageCollectorModeSchema>;
-export type VncConfig = z.infer<typeof VncConfigSchema>;
 export type AppConfig = z.infer<typeof AppConfigSchema>;
 
 // ── Interfaces ─────────────────────────────────────────────────────────────

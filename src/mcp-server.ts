@@ -101,8 +101,4 @@ export class MCPServer {
 
     return router;
   }
-
-  async stop(): Promise<void> {
-    console.log("MCP Server stopped");
-  }
 }
