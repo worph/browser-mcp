@@ -10,7 +10,7 @@
 | Browser | Chromium (headed) | Runs on DISPLAY=:99, visible through noVNC |
 | Automation | Playwright (playwright-core) | Direct CDP connection, no separate driver process needed |
 | API | Express | REST endpoints for programmatic control |
-| MCP | @modelcontextprotocol/sdk | SSE transport for LLM agent integration |
+| MCP | @modelcontextprotocol/sdk | Streamable HTTP transport (stateless) for LLM agent integration |
 | Process mgmt | supervisord | Manages all processes in single container |
 | Language | TypeScript | Matches appium-mcp, type safety with Zod |
 
@@ -60,14 +60,18 @@ browser-mcp/
 ├── package.json
 ├── tsconfig.json
 ├── config.example.json
-├── config.json
 ├── supervisord.conf
 ├── web/                     # noVNC customization (optional)
 └── src/
     ├── index.ts             # Entry point — starts Express + MCP
     ├── api.ts               # Express REST routes
-    ├── browser-client.ts    # Playwright browser management
-    ├── mcp-server.ts        # MCP tool definitions and handlers
+    ├── browser-client.ts    # Playwright attached to Chrome over CDP
+    ├── chrome-manager.ts    # Spawns Chrome: lazy start, idle reaper
+    ├── upstream-client.ts   # chrome-devtools-mcp child the MCP surface proxies to
+    ├── page-registry.ts     # Tab ownership, keep, page collector
+    ├── screencast.ts        # Per-tab live view over WebSocket
+    ├── mcp-announce.ts      # Beacon UDP discovery responder
+    ├── mcp-server.ts        # MCP Streamable HTTP endpoint, proxied upstream
     ├── config.ts            # Config loading and validation
     └── types.ts             # Shared types
 ```
@@ -98,33 +102,30 @@ Using `playwright-core` (not `playwright`) — we only need the browser control 
 | Program | Command | Notes |
 |---------|---------|-------|
 | `xvfb` | `Xvfb :99 -screen 0 1280x720x24 -ac` | Virtual display at configured resolution |
-| `x11vnc` | `x11vnc -display :99 -forever -nopw -rfbport 5900` | Captures display, no password (internal only) |
-| `websockify` | `websockify --web /usr/share/novnc 6080 localhost:5900` | Bridges VNC to WebSocket + serves noVNC web UI |
-| `mcp-server` | `node /app/dist/index.js` | Express API + MCP server, launches Chromium via Playwright |
+| `x11vnc` | `x11vnc -display :99 -forever -shared -passwd <random> -rfbport 5900` | Captures display; password generated at start, served by `GET /api/vnc-password` |
+| `websockify` | `websockify 6080 localhost:5900` | Bridges VNC to WebSocket; the Node server serves noVNC under `/vnc` and proxies `/vnc/websockify` to it |
+| `fluxbox` | `fluxbox` | Window manager on `:99` |
+| `browser-mcp` | `node /app/dist/index.js` | Express API + MCP server; spawns and owns Chrome (see below) |
 
-## Browser Management (browser-client.ts)
+## Browser Management (chrome-manager.ts, browser-client.ts)
 
 Key design decisions:
 
-- **Single persistent browser context** — Playwright launches Chromium once, reuses it across requests
-- **Auto-reconnect** — if Chromium crashes, Playwright relaunches it
+- **Chrome is spawned by the Node process** (`chrome-manager.ts`), not by supervisord or Playwright — started lazily on first use and killed by an idle reaper after `IDLE_TTL_MS`; it respawns on next use
+- **Playwright attaches over CDP** (`chromium.connectOverCDP`) to that shared Chrome for the REST surface
 - **DISPLAY=:99** — environment variable set so Chromium renders to Xvfb
-- **Launch flags**: `--no-sandbox` (running in container), `--disable-dev-shm-usage` (Docker /dev/shm is small by default)
+- **Launch flags**: `--remote-debugging-port` on `127.0.0.1`, `--no-sandbox` (running in container), `--disable-dev-shm-usage` (Docker /dev/shm is small by default)
 
 ```typescript
 // Conceptual approach
-const browser = await chromium.launch({
-  headless: false,           // headed — renders to Xvfb for noVNC visibility
-  args: ['--no-sandbox', '--disable-dev-shm-usage'],
-  executablePath: '/usr/bin/chromium',  // system chromium from playwright install
-});
+const browser = await chromium.connectOverCDP(cdpUrl);  // Chrome spawned by ChromeManager
 ```
 
 ## MCP Server Design
 
 Follow the same pattern as appium-mcp:
-- SSE transport on `/mcp` endpoint (shared Express server)
-- Each MCP tool maps to a Playwright action
+- Stateless Streamable HTTP transport on `/mcp` (shared Express server, `POST` only)
+- Every `tools/list` and `tools/call` is proxied to a `chrome-devtools-mcp` child attached to the same Chrome
 - Screenshots returned as base64-encoded PNG
 - Console logs buffered in memory, returned on request
 
@@ -132,11 +133,13 @@ Follow the same pattern as appium-mcp:
 
 REST API mirrors MCP tools for non-LLM consumers:
 - JSON request/response
-- `GET /api/status` used as health check endpoint
+- `GET /api/health` used as health check endpoint (the Dockerfile `HEALTHCHECK`)
 - Screenshot endpoint returns PNG binary with `image/png` content type
 - Error responses follow `{ error: string, details?: string }` format
 
 ## Docker Compose
+
+Abridged from `docker-compose.yml`:
 
 ```yaml
 services:
@@ -144,20 +147,27 @@ services:
     build: .
     container_name: browser-mcp
     ports:
-      - "9746:9746"   # API + MCP
-      - "6080:6080"   # noVNC
+      - "9746:9746"   # API + MCP + noVNC (under /vnc)
+    shm_size: "2gb"   # Important: Chromium needs adequate shared memory
     environment:
-      - DISPLAY=:99
-      - CONFIG_PATH=/app/config.json
+      - VNC_RESOLUTION=1280x720x24
+      - BEACON_DISCOVERY_PORT=${BEACON_DISCOVERY_PORT:-0}
+      - MCP_PORT=9746
     volumes:
-      - ./config.json:/app/config.json
+      - chrome-profile:/data/chrome-profile
     restart: unless-stopped
-    shm_size: '2gb'   # Important: Chromium needs adequate shared memory
+    networks:
+      - mcp-network
+      - mcp-net
 
 networks:
-  default:
-    name: mcp-network
+  mcp-network:
     external: true
+  mcp-net:
+    external: true
+
+volumes:
+  chrome-profile:
 ```
 
 Note: `shm_size: '2gb'` is critical — Chromium uses `/dev/shm` for rendering and will crash or tab-crash with Docker's default 64MB.
@@ -166,6 +176,6 @@ Note: `shm_size: '2gb'` is critical — Chromium uses `/dev/shm` for rendering a
 
 | Port | Service | Notes |
 |------|---------|-------|
-| 6080 | noVNC | Same port as appium-mcp (only one runs at a time, or remap) |
-| 9746 | API + MCP | Avoids conflict with appium-mcp (9745) |
+| 6080 | websockify (internal) | Not published by the compose file — the Node server serves noVNC on 9746 under `/vnc` |
+| 9746 | API + MCP + noVNC | Avoids conflict with appium-mcp (9745) |
 | 5900 | VNC (internal) | Not exposed — websockify connects internally |

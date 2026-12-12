@@ -17,7 +17,7 @@ Inspired by [appium-mcp](../appium-mcp) — same architecture pattern, swapping 
 │  ├── Chromium            (headed browser)   │
 │  └── Node.js server                         │
 │      ├── Express REST API     (:9746)       │
-│      ├── MCP SSE endpoint     (:9746/mcp)   │
+│      ├── MCP Streamable HTTP  (:9746/mcp)   │
 │      └── Playwright connection              │
 │                                             │
 │  Ports: 6080 (noVNC), 9746 (API + MCP)     │
@@ -33,7 +33,12 @@ Inspired by [appium-mcp](../appium-mcp) — same architecture pattern, swapping 
 
 ## Quick Start
 
+The compose file joins two external Docker networks, `mcp-network` and `mcp-net`. Compose does not
+create external networks, so on a fresh host create them first (skip any that already exist):
+
 ```bash
+docker network create mcp-network
+docker network create mcp-net
 docker compose up -d
 ```
 
@@ -47,7 +52,7 @@ docker compose up -d
 | `GET` | `/api/health` | Is Chrome up, idle, starting or failing to launch. What the container healthcheck asks |
 | `GET` | `/api/status` | Current URL, title, viewport |
 | `POST` | `/api/navigate` | Navigate to a URL |
-| `POST` | `/api/action` | Perform click, type, scroll actions |
+| `POST` | `/api/action` | Perform click, hover, type, scroll actions |
 | `GET` | `/api/screenshot` | Capture current page screenshot |
 | `POST` | `/api/evaluate` | Execute JavaScript in page context |
 | `GET` | `/api/console` | Retrieve console log entries |
@@ -56,10 +61,14 @@ docker compose up -d
 | `DELETE` | `/api/cookies` | Clear cookies |
 | `POST` | `/api/pages` | Open a tab of your own — `{ owner, url }` → `{ pageId }` |
 | `GET` | `/api/pages` | Every tab Chrome has, with owner, idle time and any hold |
-| `POST` | `/api/pages/:id/keep` | Hold a tab open — "a human is looking at this" |
+| `POST` | `/api/pages/:id/keep` | Hold a tab open — "a human is looking at this". Optional `{ ttlMs }`, default 15 min |
 | `DELETE` | `/api/pages/:id` | Close a tab |
 | `WS` | `/api/pages/:id/screencast` | Live view of one tab — JPEG frames out, input in |
 | `POST` | `/api/pages/:id/frame` | `{ selector }` → that element's page-space bounds |
+| `GET` | `/api/config` | Current configuration |
+| `PUT` | `/api/config` | Update configuration — **rewrites `config.json` on disk** |
+| `GET` | `/api/vnc-password` | The x11vnc password, generated at random on each start |
+| `GET` | `/api/mcp-server-info` | MCP URL, tool names and a ready-made `mcpServers` client config |
 
 ### Watching one tab
 
@@ -130,9 +139,16 @@ empty result, with no error anywhere. The wrapper now invokes what it is given i
 
 | Variable | Default | Effect |
 |---|---|---|
+| `PORT` | `9746` | HTTP port for the API and `/mcp` |
+| `CONFIG_PATH` | `./config.json` | Where the config file is read from, and written to by `PUT /api/config` |
+| `CDP_PORT` | `9222` | Chrome remote-debugging port, on `127.0.0.1` |
+| `CHROME_EXECUTABLE_PATH` | *(auto)* | Chrome binary to spawn |
+| `BROWSER_DEFAULT_URL` | `about:blank` | Page a fresh browser opens |
 | `CHROME_USER_DATA_DIR` | `/data/chrome-profile` | Where logins live. **Mount this on a volume.** |
 | `CHROME_DEVICE_SCALE_FACTOR` | `1` | `--force-device-scale-factor`. Above 1 renders larger, for a desktop watched through a viewer that scales it down. Read at launch. |
 | `IDLE_TTL_MS` | `7200000` | Kill Chrome after this long with no activity. It respawns on next use. |
+| `TOOL_CALL_TIMEOUT_MS` | `120000` | Hard timeout per MCP tool call; on expiry Chrome is restarted and the call retried |
+| `CHROME_DEVTOOLS_MCP_CMD` | *(bundled)* | Command to run instead of the installed `chrome-devtools-mcp` |
 | `PAGE_COLLECTOR` | `off` | `off` · `log` · `on` — see below |
 | `PAGE_TTL_MS` | `1800000` | How long a tab sits unchanged before it may be collected |
 | `SCREENCAST_QUALITY` | `60` | JPEG quality for live frames |
@@ -231,6 +247,10 @@ being told where it is: it binds that UDP port on `0.0.0.0`, joins multicast `23
 replies to any `{"type":"discovery"}` datagram with its name, description, MCP port and full tool
 manifest. It is purely reactive — nothing is broadcast unprompted.
 
+A discovery request that carries `ack` gets an 8-byte reply instead — `BCNA` followed by the
+big-endian FNV-1a 32-bit hash of the manifest — and the full manifest is sent only in answer to a
+`{"type":"manifest"}` request. Requests without `ack` (an older Beacon) still get the full manifest.
+
 Unset, `0`, or any non-positive value leaves it off: no socket is bound, no multicast group is
 joined, and the server logs `Beacon discovery disabled` at startup. Everything else — the HTTP API,
 `/mcp`, noVNC — is unaffected either way; clients configured with an explicit URL never needed
@@ -239,4 +259,4 @@ is a thing to opt into deliberately, not to inherit.
 
 ## Network
 
-Connects to the shared `mcp-network` Docker network for integration with other MCP services (mcp-aggregator, appium-mcp, etc.).
+Connects to the shared `mcp-network` and `mcp-net` Docker networks for integration with other MCP services (mcp-aggregator, appium-mcp, etc.). Both are declared `external`, so they must exist before `docker compose up` — see Quick Start.
