@@ -20,13 +20,13 @@ Inspired by [appium-mcp](../appium-mcp) — same architecture pattern, swapping 
 │      ├── MCP Streamable HTTP  (:9746/mcp)   │
 │      └── Playwright connection              │
 │                                             │
-│  Ports: 6080 (noVNC), 9746 (API + MCP)     │
+│  Port: 9746 (API + MCP + noVNC at /vnc)    │
 └─────────────────────────────────────────────┘
 ```
 
 ## Features
 
-- **noVNC Viewer** — Watch the browser live from any web browser on port 6080
+- **noVNC Viewer** — Watch the browser live from any web browser at `/vnc/vnc_lite.html` on port 9746
 - **REST API** — Programmatic browser control via HTTP endpoints
 - **MCP Server** — Expose browser actions as Model Context Protocol tools for LLM agents
 - **Headless server compatible** — Runs on any Linux server with no display, no GPU, no X11 forwarding required
@@ -42,7 +42,7 @@ docker network create mcp-net
 docker compose up -d
 ```
 
-- noVNC viewer: `http://localhost:6080`
+- noVNC viewer: `http://localhost:9746/vnc/vnc_lite.html`
 - API / MCP: `http://localhost:9746`
 
 ## API Endpoints

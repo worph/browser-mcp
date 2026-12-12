@@ -82,20 +82,24 @@ browser-mcp/
 {
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
+    "chrome-devtools-mcp": "1.2.0",
     "express": "^4.18.2",
+    "http-proxy-middleware": "^3.0.5",
     "playwright-core": "^1.48.0",
+    "ws": "^8.21.1",
     "zod": "^3.22.4"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^20.10.0",
+    "@types/ws": "^8.18.1",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.3.2"
   }
 }
 ```
 
-Using `playwright-core` (not `playwright`) — we only need the browser control API, not the test runner.
+Using `playwright-core` (not `playwright`) — we only need the browser control API, not the test runner. `chrome-devtools-mcp` is the upstream the MCP surface proxies to; `http-proxy-middleware` proxies `/vnc/websockify` to websockify, and `ws` serves the screencast WebSocket.
 
 ## Supervisord Programs
 
@@ -126,12 +130,11 @@ const browser = await chromium.connectOverCDP(cdpUrl);  // Chrome spawned by Chr
 Follow the same pattern as appium-mcp:
 - Stateless Streamable HTTP transport on `/mcp` (shared Express server, `POST` only)
 - Every `tools/list` and `tools/call` is proxied to a `chrome-devtools-mcp` child attached to the same Chrome
-- Screenshots returned as base64-encoded PNG
-- Console logs buffered in memory, returned on request
+- Tool results (screenshots, console messages, ...) are chrome-devtools-mcp's `CallToolResult`, passed through verbatim
 
 ## API Design
 
-REST API mirrors MCP tools for non-LLM consumers:
+The REST API is a separate Playwright surface for non-LLM consumers, not a mirror of the MCP tools:
 - JSON request/response
 - `GET /api/health` used as health check endpoint (the Dockerfile `HEALTHCHECK`)
 - Screenshot endpoint returns PNG binary with `image/png` content type
