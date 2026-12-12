@@ -11,6 +11,7 @@ import { ChromeManager } from "./chrome-manager";
 import { PageRegistry } from "./page-registry";
 import { elementBounds, ScreencastHub, type InputMessage } from "./screencast";
 import { WebSocketServer } from "ws";
+import { accessOptionsFromEnv, checkAccess, queryToken, refuseUpgrade, TOKEN_COOKIE } from "./auth";
 
 const startedAt = Date.now();
 
@@ -23,14 +24,35 @@ export function createApp(
 ): { app: express.Application; attachWebSocket: (server: http.Server) => void } {
   const app = express();
 
-  // Auth is handled by the hash-lock sidecar — app trusts the network
+  // Access control: see ./auth. Ahead of every route, static files included,
+  // because the browser behind this holds the logins. /api/health stays open
+  // for the container healthcheck and exposes no browser control.
+  const access = accessOptionsFromEnv(getConfig().hostname);
+  if (!access.token) {
+    console.warn("AUTH_TOKEN is not set: only requests addressed to localhost or ALLOWED_HOSTS are served");
+  }
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.path === "/api/health") return next();
+    const refused = checkAccess(req, access);
+    if (refused) {
+      res.status(refused).json({ error: refused === 401 ? "Unauthorized" : "Forbidden host" });
+      return;
+    }
+    if (access.token && queryToken(req.url)) {
+      res.cookie(TOKEN_COOKIE, access.token, { httpOnly: true, sameSite: "strict", path: "/" });
+    }
+    next();
+  });
+
   const webDir = path.join(__dirname, "..", "web");
   app.use(express.static(webDir));
 
   // ── noVNC: proxy WebSocket to internal websockify ───────────────────────
   const vncProxy = createProxyMiddleware({
     target: "http://127.0.0.1:6080",
-    ws: true,
+    // No `ws: true`: with it the proxy subscribes its own `upgrade` listener on
+    // the first HTTP request, which would bypass the access check below.
+    // Upgrades reach it only through attachWebSocket's guarded `.upgrade()`.
     changeOrigin: true,
     pathRewrite: { "^/vnc/websockify": "/" },
   });
@@ -380,6 +402,12 @@ export function createApp(
 
   function attachWebSocket(server: http.Server): void {
     server.on("upgrade", (req, socket, head) => {
+      const refused = checkAccess(req, access);
+      if (refused) {
+        refuseUpgrade(socket, refused);
+        return;
+      }
+
       if (req.url?.startsWith("/vnc/websockify")) {
         (vncProxy as any).upgrade(req, socket, head);
         return;

@@ -139,6 +139,8 @@ empty result, with no error anywhere. The wrapper now invokes what it is given i
 | `SCREENCAST_MAX_WIDTH` | `1280` | cap frame width — a retina page would otherwise stream 4x the pixels |
 | `SCREENCAST_KEEP_MS` | `120000` | how long a watched tab is held against the collector |
 | `VNC_RESOLUTION` | `1280x720x24` | Xvfb framebuffer |
+| `AUTH_TOKEN` | unset | Bearer token required on every route except `/api/health` (`Authorization: Bearer …`, or open `/?token=…` once in a browser to set a cookie). **Set this before exposing the port beyond loopback** — the browser holds the logins |
+| `ALLOWED_HOSTS` | `browsermcp` | Without `AUTH_TOKEN`, only requests whose `Host` is localhost, 127.0.0.1, `browser-mcp`, the configured hostname or one of these (comma-separated) are served — this blocks DNS rebinding |
 | `BEACON_DISCOVERY_PORT` | `0` (off) | UDP port the beacon discovery responder listens on. **Beacon discovery is off unless you set this**; `9099` is the convention — see below |
 
 ### Why this is not headless

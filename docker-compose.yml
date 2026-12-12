@@ -3,13 +3,19 @@ services:
     build: .
     container_name: browser-mcp
     ports:
-      - "9746:9746"
+      # Loopback only. The browser holds the logins: to reach it from elsewhere,
+      # set AUTH_TOKEN (and/or put an authenticating reverse proxy in front).
+      - "127.0.0.1:9746:9746"
     shm_size: "2gb"
     environment:
       - VNC_RESOLUTION=1280x720x24
       # Beacon MCP discovery (UDP). Off by default; set to 9099 to enable.
       - BEACON_DISCOVERY_PORT=${BEACON_DISCOVERY_PORT:-0}
       - MCP_PORT=9746
+      # Bearer token required on every route but /api/health. Unset: only
+      # requests whose Host is localhost/127.0.0.1/browser-mcp/ALLOWED_HOSTS.
+      - AUTH_TOKEN=${AUTH_TOKEN:-}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-browsermcp}
       # Kill idle Chrome after this many ms (default 2h); respawns on next use.
       - IDLE_TTL_MS=${IDLE_TTL_MS:-7200000}
       # Tabs are never closed unless this is on. `log` names what it would

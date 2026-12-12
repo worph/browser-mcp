@@ -1,4 +1,4 @@
-// Auth is handled by the hash-lock sidecar — no client-side hash needed
+// Auth: the server checks AUTH_TOKEN (open /?token=... once to set its cookie), see src/auth.ts
 
 // Status polling
 async function loadStatus() {
