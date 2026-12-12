@@ -425,7 +425,15 @@ export function createApp(
             return;
           }
 
-          await screencast.subscribe(pageId, page, ws);
+          try {
+            await screencast.subscribe(pageId, page, ws);
+          } catch (err) {
+            // The tab or Chrome went between resolving and attaching. Unhandled,
+            // this rejection would take the whole server down.
+            console.warn(`screencast attach failed on ${pageId}:`, err);
+            ws.close(1011, "screencast could not start");
+            return;
+          }
 
           const send = (message: InputMessage) => {
             // Logged, not swallowed: input that silently fails to reach the

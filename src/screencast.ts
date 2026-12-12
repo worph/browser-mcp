@@ -130,22 +130,37 @@ export class ScreencastHub {
         void this.onFrame(pageId, frame);
       });
 
-      await session.send("Page.startScreencast", {
-        format: "jpeg",
-        quality: this.options.quality,
-        maxWidth: this.options.maxWidth,
-        maxHeight: this.options.maxHeight,
-        everyNthFrame: 1,
-      });
+      try {
+        await session.send("Page.startScreencast", {
+          format: "jpeg",
+          quality: this.options.quality,
+          maxWidth: this.options.maxWidth,
+          maxHeight: this.options.maxHeight,
+          everyNthFrame: 1,
+        });
+      } catch (err) {
+        // Do not leave a half-built stream (and a live session) behind.
+        if (this.streams.get(pageId) === stream) this.streams.delete(pageId);
+        await session.detach().catch(() => {});
+        throw err;
+      }
       this.onWatched?.(pageId, true);
     }
 
     stream.subscribers.add(socket);
-    // A late joiner should not sit on a blank canvas until the page next moves.
-    if (stream.lastMetadata) socket.send(stream.lastMetadata);
 
     socket.on("close", () => void this.unsubscribe(pageId, socket));
     socket.on("error", () => void this.unsubscribe(pageId, socket));
+
+    // The watcher may have gone during the awaits above, in which case its
+    // `close` has already fired and will not fire again.
+    if (socket.readyState >= 2) {
+      await this.unsubscribe(pageId, socket);
+      return;
+    }
+
+    // A late joiner should not sit on a blank canvas until the page next moves.
+    if (stream.lastMetadata) socket.send(stream.lastMetadata);
   }
 
   async unsubscribe(pageId: string, socket: WebSocket): Promise<void> {

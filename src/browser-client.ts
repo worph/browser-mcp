@@ -20,6 +20,10 @@ export class BrowserClient {
   private consoleLogs: ConsoleEntry[] = [];
   /** Playwright page → CDP target id. Weak so a closed tab is not held alive. */
   private readonly targetIds = new WeakMap<Page, string>();
+  /** Pages that already feed `consoleLogs`, so a re-picked page is not listened to twice. */
+  private readonly listenedPages = new WeakSet<Page>();
+  /** The attach in flight, shared by concurrent callers so only one connection is opened. */
+  private launching: Promise<void> | null = null;
   private chrome: ChromeManager;
 
   constructor(chrome: ChromeManager) {
@@ -28,6 +32,13 @@ export class BrowserClient {
 
   async launch(): Promise<void> {
     if (this.browser?.isConnected()) return;
+    this.launching ??= this.doLaunch().finally(() => {
+      this.launching = null;
+    });
+    return this.launching;
+  }
+
+  private async doLaunch(): Promise<void> {
     // Drop a stale handle from a previous Chrome that has since gone away, so we
     // re-attach instead of early-returning on a dead reference.
     if (this.browser && !this.browser.isConnected()) {
@@ -204,7 +215,8 @@ export class BrowserClient {
   }
 
   private setupConsoleListener(): void {
-    if (!this.page) return;
+    if (!this.page || this.listenedPages.has(this.page)) return;
+    this.listenedPages.add(this.page);
     this.page.on("console", (msg) => {
       this.consoleLogs.push({
         type: msg.type(),
@@ -232,12 +244,8 @@ export class BrowserClient {
       if (!page) throw new PageGoneError(pageId);
       return fn(page);
     }
-    if (!this.page || this.page.isClosed() || !this.isRunning()) {
-      this.page = null;
-      await this.launch();
-    }
     try {
-      return await fn(this.page!);
+      return await fn(await this.workingPage());
     } catch (err) {
       // Check if browser crashed
       if (!this.isRunning()) {
@@ -245,11 +253,31 @@ export class BrowserClient {
         this.browser = null;
         this.context = null;
         this.page = null;
-        await this.launch();
-        return await fn(this.page!);
+        return await fn(await this.workingPage());
       }
       throw err;
     }
+  }
+
+  /**
+   * The working page, attaching and re-picking as needed.
+   *
+   * `launch()` early-returns while the browser is still connected, so a tab
+   * closed under us is not replaced by it: pick another open one (or open one)
+   * here instead.
+   */
+  private async workingPage(): Promise<Page> {
+    if (!this.page || this.page.isClosed() || !this.isRunning()) {
+      this.page = null;
+      await this.launch();
+    }
+    if (!this.page || this.page.isClosed()) {
+      const context = this.context;
+      if (!context) throw new Error("Browser not launched");
+      this.page = context.pages().find((p) => !p.isClosed()) ?? (await context.newPage());
+      this.setupConsoleListener();
+    }
+    return this.page;
   }
 
   // ── Actions ────────────────────────────────────────────────────────────
