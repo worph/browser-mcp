@@ -5,6 +5,12 @@ import { ChromeManager } from "./chrome-manager";
 
 const MAX_CONSOLE_ENTRIES = 1000;
 
+/** A `goto` rejection that means the app redirected away mid-load — see navigate(). */
+function isRedirectedAway(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /interrupted by another navigation|net::ERR_ABORTED/i.test(message);
+}
+
 /** The addressed tab has gone. Distinct from a bad request, and never a fallback. */
 export class PageGoneError extends Error {
   constructor(readonly pageId: string) {
@@ -65,7 +71,10 @@ export class BrowserClient {
 
     const defaultUrl = config.browser.defaultUrl;
     if (defaultUrl && defaultUrl !== "about:blank" && this.page.url() === "about:blank") {
-      await this.page.goto(defaultUrl).catch(() => {});
+      // Best-effort: an unreachable default URL must not fail the attach itself.
+      await this.page.goto(defaultUrl).catch((err) => {
+        console.warn(`Could not open default URL ${defaultUrl}:`, err instanceof Error ? err.message : err);
+      });
     }
 
     console.log(`Browser attached over CDP at ${cdpUrl}`);
@@ -134,7 +143,19 @@ export class BrowserClient {
   async newPage(url?: string): Promise<{ pageId: string; url: string; title: string }> {
     await this.launch();
     const page = await this.context!.newPage();
-    if (url) await page.goto(url).catch(() => {});
+    if (url) {
+      try {
+        await page.goto(url);
+      } catch (err) {
+        // Same rule as navigate(): a redirect is arrival, anything else is a
+        // navigation that did not happen and is reported — without leaking the tab.
+        if (!isRedirectedAway(err)) {
+          await page.close().catch(() => {});
+          throw err;
+        }
+        await page.waitForLoadState("load").catch(() => undefined);
+      }
+    }
     return {
       pageId: await this.targetIdOf(page),
       url: page.url(),
@@ -304,9 +325,7 @@ export class BrowserClient {
          * up: every recipe opens with a `wait:` for something that only exists
          * there, which is the real check.
          */
-        const message = err instanceof Error ? err.message : String(err);
-        const redirectedAway = /interrupted by another navigation|net::ERR_ABORTED/i.test(message);
-        if (!redirectedAway) throw err;
+        if (!isRedirectedAway(err)) throw err;
         await page.waitForLoadState("load").catch(() => undefined);
       }
       for (const attempt of [0, 1]) {

@@ -13,6 +13,9 @@ import dgram from "dgram";
 // older Beacon) still get the full manifest. See beacon/sdk/node/mcp-announce.js.
 const ACK_MAGIC = Buffer.from("BCNA");
 
+// Multicast group Beacon sends discovery requests to; shared with Beacon.
+const MULTICAST_GROUP = "239.255.99.1";
+
 function fnv1a32(buf: Buffer): number {
   let h = 0x811c9dc5;
   for (const b of buf) h = Math.imul(h ^ b, 0x01000193) >>> 0;
@@ -71,8 +74,8 @@ export function createDiscoveryResponder({
   });
 
   socket.bind(listenPort, "0.0.0.0", () => {
-    socket.addMembership("239.255.99.1");
-    console.log(`Discovery responder listening on UDP :${listenPort} (multicast 239.255.99.1) for ${name}`);
+    socket.addMembership(MULTICAST_GROUP);
+    console.log(`Discovery responder listening on UDP :${listenPort} (multicast ${MULTICAST_GROUP}) for ${name}`);
   });
 
   return socket;

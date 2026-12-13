@@ -66,7 +66,6 @@ export class MCPServer {
     const router = Router();
 
     router.post("/", express.json(), async (req: Request, res: Response) => {
-      console.log("MCP HTTP POST request received");
       const server = this.createServer();
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined, // stateless mode
