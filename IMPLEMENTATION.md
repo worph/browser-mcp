@@ -101,6 +101,8 @@ browser-mcp/
 
 Using `playwright-core` (not `playwright`) — we only need the browser control API, not the test runner. `chrome-devtools-mcp` is the upstream the MCP surface proxies to; `http-proxy-middleware` proxies `/vnc/websockify` to websockify, and `ws` serves the screencast WebSocket.
 
+The `pnpm.overrides` in package.json are security pins. `follow-redirects` is raised within its major. `rimraf>glob` forces glob 14 under rimraf@2.7.1, which ts-node-dev 2 (the `dev` script only) depends on. That clears the glob 7 advisories, but rimraf 2 was written for glob 7: its async API with a glob pattern throws `glob is not a function` under glob 14. This is acceptable only because ts-node-dev calls nothing but `rimraf.sync(compiledDir)` on a plain directory path, and glob 14 still provides `sync` and `hasMagic`. No override of `ts-node-dev>rimraf` works instead: rimraf 4 and 5 bring in glob 9 and 10, which are still vulnerable, and rimraf 6 has no `default` export, which ts-node-dev requires. Drop the override, and re-check this reasoning, whenever ts-node-dev is upgraded or replaced.
+
 ## Supervisord Programs
 
 | Program | Command | Notes |
