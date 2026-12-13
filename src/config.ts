@@ -56,6 +56,8 @@ export function loadConfig(): AppConfig {
       ...parsed,
       ...envOverrides,
       browser: { ...(parsed.browser || {}), ...(browserOverrides) },
+      pages: { ...(parsed.pages || {}), ...(pagesOverrides) },
+      screencast: { ...(parsed.screencast || {}), ...(screencastOverrides) },
       vnc: { ...(parsed.vnc || {}), ...(vncOverrides) },
     };
     _config = AppConfigSchema.parse(merged);
