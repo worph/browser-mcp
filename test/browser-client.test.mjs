@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import vm from "node:vm";
 import { BrowserClient, PageGoneError } from "../dist/browser-client.js";
 
 /**
@@ -102,4 +103,40 @@ test("a closed working page is re-resolved through launch() before the action ru
   assert.equal(launches.length, 1, "launch() must run when the working page is closed");
   assert.equal(dead.evaluated.length, 0, "must not act on a dead handle");
   assert.equal(fresh.evaluated.length, 1);
+});
+
+/**
+ * Script dialects. Playwright evaluates a string as an expression, so before
+ * 1.1 `() => document.title` came back as a function object — i.e. a silent
+ * `undefined`. This page really runs the string it is handed, in a context
+ * with a fake `document`, and awaits the result as Playwright would.
+ */
+function scriptPage(targetId = "script") {
+  const page = fakePage(targetId);
+  page.evaluate = async (script) => {
+    page.evaluated.push(script);
+    return await vm.runInNewContext(script, { document: { title: "T" } });
+  };
+  return page;
+}
+
+test("evaluate runs a function-declaration script and returns its value", async () => {
+  const page = scriptPage();
+  const { client } = attachedClient({ page, pages: [page] });
+
+  assert.equal(await client.evaluate("() => document.title"), "T");
+});
+
+test("evaluate still returns the value of a plain expression", async () => {
+  const page = scriptPage();
+  const { client } = attachedClient({ page, pages: [page] });
+
+  assert.equal(await client.evaluate("document.title"), "T");
+});
+
+test("evaluate awaits an async function script", async () => {
+  const page = scriptPage();
+  const { client } = attachedClient({ page, pages: [page] });
+
+  assert.equal(await client.evaluate("async () => 1"), 1);
 });
