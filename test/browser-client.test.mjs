@@ -140,3 +140,81 @@ test("evaluate awaits an async function script", async () => {
 
   assert.equal(await client.evaluate("async () => 1"), 1);
 });
+
+/**
+ * navigate(): a goto that rejects because the app redirected away is arrival;
+ * any other rejection is a navigation that did not happen. The title is
+ * metadata and never fails the call. Nothing here sleeps: the waits are stubs.
+ */
+function navPage({ gotoError, titles = ["Title"], landedAt = "https://app.example/login" } = {}) {
+  const page = fakePage("nav");
+  const calls = { goto: [], waitForLoadState: [], waitForTimeout: [], title: 0 };
+  page.calls = calls;
+  page.url = () => landedAt;
+  page.goto = async (url, opts) => {
+    calls.goto.push([url, opts]);
+    if (gotoError) throw gotoError;
+  };
+  page.waitForLoadState = async (state) => {
+    calls.waitForLoadState.push(state);
+  };
+  page.waitForTimeout = async (ms) => {
+    calls.waitForTimeout.push(ms);
+  };
+  page.title = async () => {
+    const next = titles[calls.title++];
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  return page;
+}
+
+for (const message of [
+  "page.goto: net::ERR_ABORTED at https://app.example/",
+  'page.goto: Navigation to "https://app.example/" is interrupted by another navigation to "https://app.example/login"',
+]) {
+  test(`navigate treats a redirect-away rejection as arrival: ${message.slice(0, 40)}`, async () => {
+    const page = navPage({ gotoError: new Error(message) });
+    const { client } = attachedClient({ page, pages: [page] });
+
+    const result = await client.navigate("https://app.example/");
+    assert.deepEqual(result, { url: "https://app.example/login", title: "Title" });
+    assert.deepEqual(page.calls.waitForLoadState, ["load"], "waits for the page it was redirected to");
+  });
+}
+
+test("navigate reports a DNS failure instead of forgiving it", async () => {
+  const dns = new Error("page.goto: net::ERR_NAME_NOT_RESOLVED at https://nope.invalid/");
+  const page = navPage({ gotoError: dns });
+  const { client } = attachedClient({ page, pages: [page] });
+
+  await assert.rejects(client.navigate("https://nope.invalid/"), (err) => err === dns);
+  assert.equal(page.calls.title, 0, "no result is built for a navigation that did not happen");
+});
+
+test("navigate reports a timeout instead of forgiving it", async () => {
+  const timeout = new Error("page.goto: Timeout 30000ms exceeded.");
+  const page = navPage({ gotoError: timeout });
+  const { client } = attachedClient({ page, pages: [page] });
+
+  await assert.rejects(client.navigate("https://slow.example/"), (err) => err === timeout);
+});
+
+test("navigate retries a title read that throws once", async () => {
+  const page = navPage({ titles: [new Error("Execution context was destroyed"), "Login"] });
+  const { client } = attachedClient({ page, pages: [page] });
+
+  assert.deepEqual(await client.navigate("https://app.example/"), { url: "https://app.example/login", title: "Login" });
+  assert.equal(page.calls.title, 2);
+  assert.equal(page.calls.waitForTimeout.length, 1);
+});
+
+test("navigate returns an empty title rather than failing when the title read keeps throwing", async () => {
+  const destroyed = new Error("Execution context was destroyed");
+  const page = navPage({ titles: [destroyed, destroyed, destroyed] });
+  const { client } = attachedClient({ page, pages: [page] });
+
+  assert.deepEqual(await client.navigate("https://app.example/", "domcontentloaded"), { url: "https://app.example/login", title: "" });
+  assert.equal(page.calls.title, 2, "one retry, then give up");
+  assert.deepEqual(page.calls.goto, [["https://app.example/", { waitUntil: "domcontentloaded" }]]);
+});
