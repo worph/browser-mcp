@@ -63,6 +63,12 @@ export interface UpstreamClientOptions {
   toolCallTimeoutMs?: number;
 }
 
+/** Recovery counters observed when a tool call started. */
+interface RecoverySnapshot {
+  recoveries: number;
+  restarts: number;
+}
+
 /** Resolve the chrome-devtools-mcp entrypoint so we can run it with our own node. */
 function resolveChromeDevtoolsMcp(): { command: string; baseArgs: string[] } {
   // Allow an explicit override (e.g. a pinned binary or wrapper script).
@@ -99,6 +105,11 @@ export class UpstreamClient {
   private tools: Tool[] = [];
   private establishing: Promise<void> | null = null;
   private closed = false;
+  /** The in-flight recovery, shared by every caller that needs one. */
+  private recovering: Promise<void> | null = null;
+  /** Finished recoveries (any kind) and finished Chrome restarts. */
+  private recoveryCount = 0;
+  private restartCount = 0;
 
   constructor(options: UpstreamClientOptions) {
     this.browserUrl = options.browserUrl;
@@ -239,6 +250,9 @@ export class UpstreamClient {
    * automation self-heals instead of wedging until an operator restart.
    */
   async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    // Remember which recoveries had finished before this call started, so a
+    // failure from the same outage reuses a recovery another caller already ran.
+    const seen: RecoverySnapshot = { recoveries: this.recoveryCount, restarts: this.restartCount };
     // Wake the (possibly reaped) shared Chrome before forwarding.
     if (this.ensureBrowser) await this.ensureBrowser();
     try {
@@ -251,7 +265,7 @@ export class UpstreamClient {
       );
       if (this.isBrowserGoneResult(result)) {
         console.warn(`Tool "${name}" reported a dead browser; restarting Chrome and retrying once`);
-        return await this.recoverAndRetry(name, args, true);
+        return await this.recoverAndRetry(name, args, true, seen);
       }
       return result;
     } catch (err) {
@@ -259,11 +273,11 @@ export class UpstreamClient {
         // A hang almost always means Chrome itself is stuck — a child reconnect
         // re-attaches to the same wedged browser, so escalate to a full restart.
         console.warn(`Tool "${name}" timed out after ${this.toolCallTimeoutMs}ms; restarting Chrome and retrying once`);
-        return await this.recoverAndRetry(name, args, true);
+        return await this.recoverAndRetry(name, args, true, seen);
       }
       if (this.isConnectionError(err)) {
         console.warn(`Tool "${name}" failed on a closed connection; reconnecting and retrying once`);
-        return await this.recoverAndRetry(name, args, false);
+        return await this.recoverAndRetry(name, args, false, seen);
       }
       // Any other failure: a clean MCP error result, never a thrown exception
       // through the transport.
@@ -280,15 +294,11 @@ export class UpstreamClient {
   private async recoverAndRetry(
     name: string,
     args: Record<string, unknown>,
-    restartChrome: boolean
+    restartChrome: boolean,
+    seen: RecoverySnapshot
   ): Promise<unknown> {
     try {
-      if (restartChrome && this.restartBrowser) {
-        await this.restartBrowser();
-      } else if (this.ensureBrowser) {
-        await this.ensureBrowser();
-      }
-      await this.forceReconnect();
+      await this.recover(restartChrome, seen);
       const client = await this.ensureConnected();
       return await client.callTool(
         { name, arguments: args },
@@ -298,6 +308,43 @@ export class UpstreamClient {
     } catch (err) {
       console.error(`Tool "${name}" failed after recovery+retry:`, err instanceof Error ? err.message : err);
       return this.errorResult(name, err);
+    }
+  }
+
+  /**
+   * Run one recovery shared by all concurrent callers. Concurrent wedged calls
+   * join the in-flight recovery instead of each killing and relaunching Chrome
+   * (and closing the client another caller's retry is using). A caller skips
+   * its own recovery if a sufficient one finished after its call started.
+   */
+  private async recover(restartChrome: boolean, seen: RecoverySnapshot): Promise<void> {
+    for (;;) {
+      const alreadyRecovered = restartChrome
+        ? this.restartCount !== seen.restarts
+        : this.recoveryCount !== seen.recoveries;
+      if (alreadyRecovered) return;
+      if (!this.recovering) break;
+      await this.recovering.catch(() => {});
+    }
+    this.recovering = this.doRecover(restartChrome).finally(() => {
+      this.recovering = null;
+    });
+    return this.recovering;
+  }
+
+  private async doRecover(restartChrome: boolean): Promise<void> {
+    try {
+      if (restartChrome && this.restartBrowser) {
+        await this.restartBrowser();
+      } else if (this.ensureBrowser) {
+        await this.ensureBrowser();
+      }
+      await this.forceReconnect();
+    } finally {
+      // Count the attempt even if it failed: waiting callers then retry once
+      // against it instead of each launching another restart.
+      this.recoveryCount++;
+      if (restartChrome) this.restartCount++;
     }
   }
 
