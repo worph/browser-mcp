@@ -31,7 +31,7 @@ No `/dev/kvm` required (unlike Android emulator). Chromium is a standard Linux p
 FROM ubuntu:22.04
 
 # System deps: Xvfb, x11vnc, noVNC, supervisord, Chromium deps
-# Node.js 20 via NodeSource
+# Node.js 26 via NodeSource
 # Playwright Chromium via: npx playwright-core install --with-deps chromium
 
 # Multi-stage: builder for TypeScript compilation, final for runtime
@@ -49,7 +49,7 @@ FROM ubuntu:22.04
 - `playwright-core install --with-deps chromium` handles Chromium + all system library deps
 
 **Node.js:**
-- Node 20 via NodeSource APT repo
+- Node 26 via NodeSource APT repo
 
 ## Source Structure
 
