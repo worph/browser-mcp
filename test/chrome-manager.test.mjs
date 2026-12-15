@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import test from "node:test";
-import { isOurBrowserProcess } from "../dist/chrome-manager.js";
+import { ChromeManager, isOurBrowserProcess } from "../dist/chrome-manager.js";
 
 /**
  * Recognising a Chrome we lost track of.
@@ -56,4 +57,35 @@ test("a browser with no CDP port is not a stray", () => {
 test("and neither is anything else on the box", () => {
   assert.equal(isOurBrowserProcess(cmd("/usr/bin/python3", "/usr/bin/supervisord"), PORT, DIR), false);
   assert.equal(isOurBrowserProcess([""], PORT, DIR), false);
+});
+
+/**
+ * `ChildProcess.killed` means a signal was *sent*, not that the process is gone. A Chrome that
+ * outlives its SIGTERM — or survives SIGKILL, which is the `wedged` case `stop()` keeps the
+ * handle for — is still running, and must read as running.
+ */
+test("a process that has been signalled but has not exited is still running", async (t) => {
+  const child = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('ready')"], {
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  t.after(() => child.kill("SIGKILL"));
+  await new Promise((resolve) => child.stdout.once("data", resolve));
+
+  const manager = new ChromeManager({
+    cdpPort: PORT,
+    viewport: { width: 1280, height: 800 },
+    startUrl: "about:blank",
+    idleTtlMs: 0,
+    userDataDir: DIR,
+    deviceScaleFactor: 1,
+  });
+  manager.proc = child;
+
+  child.kill("SIGTERM");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(child.killed, true);
+  assert.equal(child.exitCode, null);
+
+  assert.equal(manager.isRunning(), true);
+  assert.equal(manager.state().chrome, "running");
 });

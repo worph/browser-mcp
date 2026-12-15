@@ -155,7 +155,8 @@ export class ChromeManager {
   }
 
   isRunning(): boolean {
-    return this.proc !== null && this.proc.exitCode === null && !this.proc.killed;
+    // Not `killed`: that turns true when a signal is *sent*, while the process may live on.
+    return this.proc !== null && this.proc.exitCode === null && this.proc.signalCode === null;
   }
 
   /** Ensure Chrome is up (lazy). Records activity. Concurrent callers share one launch. */

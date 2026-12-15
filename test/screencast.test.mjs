@@ -175,6 +175,47 @@ test("input is dispatched to the right tab, and dropped for a tab nobody watches
   assert.deepEqual([clicks[0].params.x, clicks[0].params.y], [10, 20]);
 });
 
+/**
+ * `buttons` is the bitmask of buttons *held*. A hover sent with the left button
+ * down is a drag to the page: it selects text and fires drag handlers.
+ */
+test("a plain mouse move is a hover, not a drag", async () => {
+  const page = fakePage();
+  const hub = new ScreencastHub(OPTIONS);
+  await hub.subscribe("p1", page, fakeSocket());
+
+  await hub.dispatch("p1", { type: "mouse", action: "mouseMoved", x: 5, y: 5 });
+  const [move] = page.session.sent.filter((c) => c.method === "Input.dispatchMouseEvent");
+
+  assert.equal(move.params.button, "none");
+  assert.equal(move.params.buttons, 0);
+});
+
+test("a move that names a held button still drags with it", async () => {
+  const page = fakePage();
+  const hub = new ScreencastHub(OPTIONS);
+  await hub.subscribe("p1", page, fakeSocket());
+
+  await hub.dispatch("p1", { type: "mouse", action: "mouseMoved", x: 5, y: 5, button: "left" });
+  await hub.dispatch("p1", { type: "mouse", action: "mouseMoved", x: 6, y: 6, buttons: 1 });
+  const moves = page.session.sent.filter((c) => c.method === "Input.dispatchMouseEvent");
+
+  assert.deepEqual(moves.map((m) => m.params.buttons), [1, 1]);
+});
+
+test("a press holds the button it presses", async () => {
+  const page = fakePage();
+  const hub = new ScreencastHub(OPTIONS);
+  await hub.subscribe("p1", page, fakeSocket());
+
+  for (const button of ["left", "right", "middle"]) {
+    await hub.dispatch("p1", { type: "mouse", action: "mousePressed", x: 1, y: 1, button });
+  }
+  const presses = page.session.sent.filter((c) => c.method === "Input.dispatchMouseEvent");
+
+  assert.deepEqual(presses.map((p) => p.params.buttons), [1, 2, 4]);
+});
+
 test("a named key carries the virtual code Chrome needs to act on it", async () => {
   // Enter without windowsVirtualKeyCode types nothing and submits nothing.
   const page = fakePage();

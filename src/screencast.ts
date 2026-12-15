@@ -52,7 +52,7 @@ export interface FrameMetadata {
 
 /** Input arrives on the same socket as the frames go out. */
 export type InputMessage =
-  | { type: "mouse"; action: "mousePressed" | "mouseReleased" | "mouseMoved"; x: number; y: number; button?: "left" | "right" | "middle"; clickCount?: number; modifiers?: number }
+  | { type: "mouse"; action: "mousePressed" | "mouseReleased" | "mouseMoved"; x: number; y: number; button?: "left" | "right" | "middle"; /** Bitmask of buttons held (left=1, right=2, middle=4), as in `MouseEvent.buttons`. */ buttons?: number; clickCount?: number; modifiers?: number }
   | { type: "wheel"; x: number; y: number; deltaX: number; deltaY: number }
   | { type: "key"; action: "keyDown" | "keyUp" | "char"; key?: string; code?: string; text?: string; modifiers?: number }
   | { type: "touch"; action: "touchStart" | "touchMove" | "touchEnd"; x: number; y: number }
@@ -103,6 +103,9 @@ const VIRTUAL_KEYS: Record<string, number> = {
   ArrowDown: 40,
   Delete: 46,
 };
+
+/** CDP's `buttons` bitmask, per button. */
+const BUTTON_MASK = { left: 1, right: 2, middle: 4 } as const;
 
 export class ScreencastHub {
   private readonly streams = new Map<string, Stream>();
@@ -227,17 +230,23 @@ export class ScreencastHub {
     const { session } = stream;
 
     switch (message.type) {
-      case "mouse":
+      case "mouse": {
+        // `buttons` is what is *held*. A move names no button unless one is down,
+        // otherwise every hover reaches the page as a drag.
+        const button = message.button ?? (message.action === "mouseMoved" ? "none" : "left");
+        const held =
+          message.action === "mouseReleased" || button === "none" ? 0 : BUTTON_MASK[button];
         await session.send("Input.dispatchMouseEvent", {
           type: message.action,
           x: message.x,
           y: message.y,
-          button: message.button ?? "left",
-          buttons: message.action === "mouseReleased" ? 0 : 1,
+          button,
+          buttons: message.buttons ?? held,
           clickCount: message.clickCount ?? (message.action === "mouseMoved" ? 0 : 1),
           modifiers: message.modifiers ?? 0,
         });
         return;
+      }
 
       case "wheel":
         await session.send("Input.dispatchMouseEvent", {
