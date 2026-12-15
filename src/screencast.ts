@@ -119,6 +119,12 @@ const BUTTON_MASK = { left: 1, right: 2, middle: 4 } as const;
 export class ScreencastHub {
   private readonly streams = new Map<string, Stream>();
   /**
+   * Streams still being started. Registered before the first await, so a
+   * second viewer arriving mid-start waits for the same stream instead of
+   * opening a second CDP session whose watcher would never see a frame.
+   */
+  private readonly starting = new Map<string, Promise<Stream>>();
+  /**
    * The metadata each watcher last received. Per socket, because a watcher
    * skipped for being slow may have missed a change the others got.
    */
@@ -136,32 +142,26 @@ export class ScreencastHub {
   }
 
   async subscribe(pageId: string, page: Page, socket: WebSocket): Promise<void> {
-    let stream = this.streams.get(pageId);
-
-    if (!stream) {
-      const session = await page.context().newCDPSession(page);
-      stream = { session, subscribers: new Set(), lastMetadata: null, viewport: null };
-      this.streams.set(pageId, stream);
-
-      session.on("Page.screencastFrame", (frame) => {
-        void this.onFrame(pageId, frame);
-      });
-
-      try {
-        await session.send("Page.startScreencast", {
-          format: "jpeg",
-          quality: this.options.quality,
-          maxWidth: this.options.maxWidth,
-          maxHeight: this.options.maxHeight,
-          everyNthFrame: 1,
-        });
-      } catch (err) {
-        // Do not leave a half-built stream (and a live session) behind.
-        if (this.streams.get(pageId) === stream) this.streams.delete(pageId);
-        await session.detach().catch(() => {});
-        throw err;
+    let stream: Stream | undefined;
+    // Re-check after waiting: the stream may have been torn down by its last
+    // watcher leaving while this one waited for the start to finish.
+    while (!stream || this.streams.get(pageId) !== stream) {
+      let pending = this.starting.get(pageId);
+      if (!pending) {
+        const existing = this.streams.get(pageId);
+        if (existing) {
+          stream = existing;
+          break;
+        }
+        const started = this.start(pageId, page);
+        pending = started;
+        this.starting.set(pageId, started);
+        const done = () => {
+          if (this.starting.get(pageId) === started) this.starting.delete(pageId);
+        };
+        void started.then(done, done);
       }
-      this.onWatched?.(pageId, true);
+      stream = await pending;
     }
 
     stream.subscribers.add(socket);
@@ -181,6 +181,34 @@ export class ScreencastHub {
       socket.send(stream.lastMetadata);
       this.sentMetadata.set(socket, stream.lastMetadata);
     }
+  }
+
+  /** Open the CDP session for a tab and start its screencast. */
+  private async start(pageId: string, page: Page): Promise<Stream> {
+    const session = await page.context().newCDPSession(page);
+    const stream: Stream = { session, subscribers: new Set(), lastMetadata: null, viewport: null };
+    this.streams.set(pageId, stream);
+
+    session.on("Page.screencastFrame", (frame) => {
+      void this.onFrame(pageId, frame);
+    });
+
+    try {
+      await session.send("Page.startScreencast", {
+        format: "jpeg",
+        quality: this.options.quality,
+        maxWidth: this.options.maxWidth,
+        maxHeight: this.options.maxHeight,
+        everyNthFrame: 1,
+      });
+    } catch (err) {
+      // Do not leave a half-built stream (and a live session) behind.
+      if (this.streams.get(pageId) === stream) this.streams.delete(pageId);
+      await session.detach().catch(() => {});
+      throw err;
+    }
+    this.onWatched?.(pageId, true);
+    return stream;
   }
 
   async unsubscribe(pageId: string, socket: WebSocket): Promise<void> {
