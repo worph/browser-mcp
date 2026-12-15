@@ -13,9 +13,11 @@
  *
  * Two details that are not optional:
  *
- *   - **Frames must be acked.** Chrome sends the next frame only once the last
- *     is acknowledged, so the ack doubles as backpressure: acking after the
- *     write means a slow client throttles itself instead of growing a backlog.
+ *   - **Frames must be acked, and slow watchers must be skipped.** Chrome sends
+ *     the next frame only once the last is acknowledged, but `socket.send` only
+ *     queues — so the ack paces Chrome to the CDP round trip, not to the
+ *     watcher's link. A watcher whose send buffer is already backed up is
+ *     skipped for that frame instead of growing a backlog of stale JPEG.
  *   - **One stream, many watchers.** Subscribers are refcounted per tab. A
  *     second operator opening a view must not restart or disturb the first.
  */
@@ -25,6 +27,13 @@ import type { Protocol } from "playwright-core/types/protocol";
 import type { WebSocket } from "ws";
 
 type ScreencastFrame = Protocol.Page.screencastFramePayload;
+
+/**
+ * How much may sit unsent in one watcher's socket before frames for it are
+ * dropped. A few frames' worth: enough to ride out jitter, small enough that a
+ * stalled link costs a bounded amount of memory rather than the whole heap.
+ */
+const MAX_BUFFERED_BYTES = 1024 * 1024;
 
 export interface ScreencastOptions {
   quality: number;
@@ -109,6 +118,11 @@ const BUTTON_MASK = { left: 1, right: 2, middle: 4 } as const;
 
 export class ScreencastHub {
   private readonly streams = new Map<string, Stream>();
+  /**
+   * The metadata each watcher last received. Per socket, because a watcher
+   * skipped for being slow may have missed a change the others got.
+   */
+  private readonly sentMetadata = new WeakMap<WebSocket, string>();
 
   constructor(
     private readonly options: ScreencastOptions,
@@ -163,7 +177,10 @@ export class ScreencastHub {
     }
 
     // A late joiner should not sit on a blank canvas until the page next moves.
-    if (stream.lastMetadata) socket.send(stream.lastMetadata);
+    if (stream.lastMetadata) {
+      socket.send(stream.lastMetadata);
+      this.sentMetadata.set(socket, stream.lastMetadata);
+    }
   }
 
   async unsubscribe(pageId: string, socket: WebSocket): Promise<void> {
@@ -206,15 +223,20 @@ export class ScreencastHub {
     const image = Buffer.from(frame.data, "base64");
     for (const socket of stream.subscribers) {
       if (socket.readyState !== 1) continue;
-      if (encoded !== stream.lastMetadata) socket.send(encoded);
+      // `send` only queues: a watcher still holding a backlog gets this frame
+      // dropped rather than appended, so a stalled link cannot grow the heap.
+      if (socket.bufferedAmount > MAX_BUFFERED_BYTES) continue;
+      if (encoded !== this.sentMetadata.get(socket)) {
+        socket.send(encoded);
+        this.sentMetadata.set(socket, encoded);
+      }
       socket.send(image, { binary: true });
     }
     stream.lastMetadata = encoded;
 
     /**
-     * Acked after the writes, never before: Chrome withholds the next frame
-     * until this returns, so a slow consumer slows the stream down instead of
-     * queueing megabytes of stale JPEG behind itself.
+     * Acked after the writes. This paces Chrome to the CDP round trip only;
+     * slow watchers are held back by the buffer check above, not by the ack.
      */
     try {
       await stream.session.send("Page.screencastFrameAck", { sessionId: frame.sessionId });
