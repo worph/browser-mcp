@@ -6,8 +6,8 @@ WORKDIR /app
 # Node 25+ no longer bundles corepack: install it from npm first.
 RUN npm install -g corepack@latest && corepack enable && corepack prepare pnpm@9.15.4 --activate
 
-COPY package.json pnpm-lock.yaml* ./
-RUN pnpm install --frozen-lockfile || pnpm install
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY tsconfig.json ./
 COPY src/ ./src/
@@ -15,18 +15,20 @@ COPY src/ ./src/
 RUN pnpm build
 
 # ── Stage 2: Runtime ────────────────────────────────────────────────────────
-FROM ubuntu:22.04
+FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV DISPLAY=:99
 ENV VNC_RESOLUTION=1280x720x24
 
 # Install system dependencies
+# novnc and websockify are pinned: the noVNC patch below edits novnc's vnc_lite.html.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
     x11vnc \
-    novnc \
-    websockify \
+    novnc=1:1.0.0-5 \
+    python3-novnc=1:1.0.0-5 \
+    websockify=0.10.0+dfsg1-2build1 \
     fluxbox \
     supervisor \
     ca-certificates \
@@ -66,9 +68,12 @@ COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 # Install Playwright Chromium with dependencies
 RUN npx playwright-core install --with-deps chromium
 
-# Patch noVNC: hide status bar, fix backgrounds and overflow
+# Patch noVNC: hide status bar, fix backgrounds and overflow.
+# sed exits 0 even when nothing matches, so check that both edits applied.
 RUN sed -i 's|<div id="noVNC_status_bar">|<div id="noVNC_status_bar" style="display:none">|' /usr/share/novnc/vnc_lite.html \
-    && sed -i 's|</head>|<style>html,body{margin:0;padding:0;overflow:hidden;width:100%;height:100%;background:#000;border-radius:0!important}</style></head>|' /usr/share/novnc/vnc_lite.html
+    && sed -i 's|</head>|<style>html,body{margin:0;padding:0;overflow:hidden;width:100%;height:100%;background:#000;border-radius:0!important}</style></head>|' /usr/share/novnc/vnc_lite.html \
+    && grep -q '<div id="noVNC_status_bar" style="display:none">' /usr/share/novnc/vnc_lite.html \
+    && grep -q 'overflow:hidden;width:100%;height:100%;background:#000' /usr/share/novnc/vnc_lite.html
 
 EXPOSE 9746
 
