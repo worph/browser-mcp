@@ -7,7 +7,7 @@ export const BrowserConfigSchema = z.object({
   viewport: z.object({
     width: z.number().int().min(320).default(1280),
     height: z.number().int().min(240).default(720),
-  }).default({}),
+  }).prefault({}),
   // Pre-warm Chrome at boot (so noVNC shows a browser immediately). Default off
   // for lazy start — Chrome spawns on first MCP/REST use instead.
   autoLaunch: z.boolean().default(false),
@@ -62,10 +62,10 @@ export const VncConfigSchema = z.object({
 export const AppConfigSchema = z.object({
   port: z.number().int().min(1).max(65535).default(9746),
   hostname: z.string().default("browsermcp"),
-  browser: BrowserConfigSchema.default({}),
-  pages: PagesConfigSchema.default({}),
-  screencast: ScreencastConfigSchema.default({}),
-  vnc: VncConfigSchema.default({}),
+  browser: BrowserConfigSchema.prefault({}),
+  pages: PagesConfigSchema.prefault({}),
+  screencast: ScreencastConfigSchema.prefault({}),
+  vnc: VncConfigSchema.prefault({}),
 });
 
 export type AppConfig = z.infer<typeof AppConfigSchema>;

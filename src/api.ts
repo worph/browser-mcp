@@ -207,7 +207,7 @@ export function createApp(
       res.json(updated);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        res.status(400).json({ error: err.errors });
+        res.status(400).json({ error: err.issues });
       } else {
         res.status(500).json({ error: String(err) });
       }
