@@ -16,8 +16,8 @@ importers:
         specifier: ^1.32.2
         version: 1.32.2(zod@3.25.76)
       chrome-devtools-mcp:
-        specifier: 1.2.0
-        version: 1.2.0
+        specifier: 1.16.0
+        version: 1.16.0
       express:
         specifier: ^4.22.3
         version: 4.22.3
@@ -226,10 +226,18 @@ packages:
     resolution: {integrity: sha512-7VT13fmjotKpGipCW9JEQAusEPE+Ei8nl6/g4FBAmIm0GOOLMua9NDDo/DWp0ZAxCr3cPq5ZpBqmPAQgDda2Pw==}
     engines: {node: '>= 8.10.0'}
 
-  chrome-devtools-mcp@1.2.0:
-    resolution: {integrity: sha512-xHd8hoLZQArDsYhu8OUHvKBIiihx1Co9DgAPHWaM4kzRf41TpZ0IuxKioIWTEGzFKpRqQzIxpFqydY4AKqP5sQ==}
+  chrome-devtools-mcp@1.16.0:
+    resolution: {integrity: sha512-0t1cGc7vJ/msIvAqCklLOA7APphfSSkwdzQiO7wYbLXoJD1aswPfiBpR3K271i/5/6Den7seXCnkeXGVO0G1aw==}
     engines: {node: ^20.19.0 || ^22.12.0 || >=23}
     hasBin: true
+    peerDependencies:
+      '@blackwell-systems/gcf': ^2.2.2
+      '@toon-format/toon': ^4.1.0
+    peerDependenciesMeta:
+      '@blackwell-systems/gcf':
+        optional: true
+      '@toon-format/toon':
+        optional: true
 
   content-disposition@0.5.4:
     resolution: {integrity: sha512-FveZTNuGw04cxlAiWbzi6zTAL/lhehaWbTtgluJh4/E95DqMwTmha3KZN1aAWA8cFIhHzMZUvLevkw5Rqk+tSQ==}
@@ -1089,7 +1097,7 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.3
 
-  chrome-devtools-mcp@1.2.0: {}
+  chrome-devtools-mcp@1.16.0: {}
 
   content-disposition@0.5.4:
     dependencies:
