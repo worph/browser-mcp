@@ -23,10 +23,26 @@
  */
 
 import type { CDPSession, Page } from "playwright-core";
-import type { Protocol } from "playwright-core/types/protocol";
 import type { WebSocket } from "ws";
 
-type ScreencastFrame = Protocol.Page.screencastFramePayload;
+/**
+ * The fields of CDP's `Page.screencastFrame` payload this module reads.
+ * playwright-core types it as `Protocol.Page.screencastFramePayload`, but does not
+ * export `types/protocol` from its package, so it is spelled here; the listener in
+ * `start` still checks it against playwright's own type.
+ */
+interface ScreencastFrame {
+  data: string;
+  sessionId: number;
+  metadata: {
+    offsetTop: number;
+    pageScaleFactor: number;
+    deviceWidth: number;
+    deviceHeight: number;
+    scrollOffsetX: number;
+    scrollOffsetY: number;
+  };
+}
 
 /**
  * How much may sit unsent in one watcher's socket before frames for it are
