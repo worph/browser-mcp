@@ -81,20 +81,20 @@ browser-mcp/
 ```json
 {
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
-    "chrome-devtools-mcp": "1.2.0",
-    "express": "^4.18.2",
-    "http-proxy-middleware": "^3.0.5",
-    "playwright-core": "^1.48.0",
-    "ws": "^8.21.1",
-    "zod": "^3.22.4"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "chrome-devtools-mcp": "1.16.0",
+    "express": "^4.22.3",
+    "http-proxy-middleware": "^3.0.11",
+    "playwright-core": "^1.66.0",
+    "ws": "^8.23.2",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^20.10.0",
     "@types/ws": "^8.18.1",
     "ts-node-dev": "^2.0.0",
-    "typescript": "^5.3.2"
+    "typescript": "^6.0.3"
   }
 }
 ```
