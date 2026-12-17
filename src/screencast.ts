@@ -100,6 +100,9 @@ export type InputMessage =
    */
   | { type: "viewport"; width: number; height: number; deviceScaleFactor?: number; mobile?: boolean };
 
+type MouseMessage = Extract<InputMessage, { type: "mouse" }>;
+type ViewportMessage = Extract<InputMessage, { type: "viewport" }>;
+
 interface Stream {
   session: CDPSession;
   subscribers: Set<WebSocket>;
@@ -131,6 +134,25 @@ const VIRTUAL_KEYS: Record<string, number> = {
 
 /** CDP's `buttons` bitmask, per button. */
 const BUTTON_MASK = { left: 1, right: 2, middle: 4 } as const;
+
+/** The `Input.dispatchMouseEvent` parameters for a client mouse message. */
+function mouseEventParams(message: MouseMessage) {
+  // `buttons` is what is *held*. A move names no button unless one is down,
+  // otherwise every hover reaches the page as a drag.
+  const button: NonNullable<MouseMessage["button"]> | "none" =
+    message.button ?? (message.action === "mouseMoved" ? "none" : "left");
+  const held =
+    message.action === "mouseReleased" || button === "none" ? 0 : BUTTON_MASK[button];
+  return {
+    type: message.action,
+    x: message.x,
+    y: message.y,
+    button,
+    buttons: message.buttons ?? held,
+    clickCount: message.clickCount ?? (message.action === "mouseMoved" ? 0 : 1),
+    modifiers: message.modifiers ?? 0,
+  };
+}
 
 export class ScreencastHub {
   private readonly streams = new Map<string, Stream>();
@@ -296,23 +318,9 @@ export class ScreencastHub {
     const { session } = stream;
 
     switch (message.type) {
-      case "mouse": {
-        // `buttons` is what is *held*. A move names no button unless one is down,
-        // otherwise every hover reaches the page as a drag.
-        const button = message.button ?? (message.action === "mouseMoved" ? "none" : "left");
-        const held =
-          message.action === "mouseReleased" || button === "none" ? 0 : BUTTON_MASK[button];
-        await session.send("Input.dispatchMouseEvent", {
-          type: message.action,
-          x: message.x,
-          y: message.y,
-          button,
-          buttons: message.buttons ?? held,
-          clickCount: message.clickCount ?? (message.action === "mouseMoved" ? 0 : 1),
-          modifiers: message.modifiers ?? 0,
-        });
+      case "mouse":
+        await session.send("Input.dispatchMouseEvent", mouseEventParams(message));
         return;
-      }
 
       case "wheel":
         await session.send("Input.dispatchMouseEvent", {
@@ -353,31 +361,34 @@ export class ScreencastHub {
         await session.send("Input.insertText", { text: message.text });
         return;
 
-      case "viewport": {
-        const width = Math.max(320, Math.round(message.width));
-        const height = Math.max(240, Math.round(message.height));
-        if (width === stream.viewport?.width && height === stream.viewport?.height) return;
-        stream.viewport = { width, height };
-        await session.send("Emulation.setDeviceMetricsOverride", {
-          width,
-          height,
-          deviceScaleFactor: message.deviceScaleFactor ?? 1,
-          mobile: message.mobile ?? false,
-        });
-        /**
-         * Chrome emits a frame when the page *changes*, and a resize on a still
-         * page is not reliably a change — so a viewer that just asked for a new
-         * layout would sit looking at a blank canvas until something moved.
-         *
-         * Restarting the screencast forces one. Twice, spaced: the first often
-         * lands mid-relayout and captures a page that has not painted yet, and
-         * a still page will not send another by itself.
-         */
-        for (const delay of [150, 700]) {
-          setTimeout(() => void this.forceFrame(pageId), delay);
-        }
-        return;
-      }
+      case "viewport":
+        return this.resize(pageId, stream, message);
+    }
+  }
+
+  /** Lay a tab out at the size a watcher asked for, and show them the result. */
+  private async resize(pageId: string, stream: Stream, message: ViewportMessage): Promise<void> {
+    const width = Math.max(320, Math.round(message.width));
+    const height = Math.max(240, Math.round(message.height));
+    if (width === stream.viewport?.width && height === stream.viewport?.height) return;
+    stream.viewport = { width, height };
+    await stream.session.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
+      deviceScaleFactor: message.deviceScaleFactor ?? 1,
+      mobile: message.mobile ?? false,
+    });
+    /**
+     * Chrome emits a frame when the page *changes*, and a resize on a still
+     * page is not reliably a change — so a viewer that just asked for a new
+     * layout would sit looking at a blank canvas until something moved.
+     *
+     * Restarting the screencast forces one. Twice, spaced: the first often
+     * lands mid-relayout and captures a page that has not painted yet, and
+     * a still page will not send another by itself.
+     */
+    for (const delay of [150, 700]) {
+      setTimeout(() => void this.forceFrame(pageId), delay);
     }
   }
 
