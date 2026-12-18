@@ -16,8 +16,8 @@ importers:
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
       chrome-devtools-mcp:
-        specifier: 1.16.0
-        version: 1.16.0
+        specifier: 1.17.0
+        version: 1.17.0
       express:
         specifier: ^4.22.3
         version: 4.22.3
@@ -226,8 +226,8 @@ packages:
     resolution: {integrity: sha512-7VT13fmjotKpGipCW9JEQAusEPE+Ei8nl6/g4FBAmIm0GOOLMua9NDDo/DWp0ZAxCr3cPq5ZpBqmPAQgDda2Pw==}
     engines: {node: '>= 8.10.0'}
 
-  chrome-devtools-mcp@1.16.0:
-    resolution: {integrity: sha512-0t1cGc7vJ/msIvAqCklLOA7APphfSSkwdzQiO7wYbLXoJD1aswPfiBpR3K271i/5/6Den7seXCnkeXGVO0G1aw==}
+  chrome-devtools-mcp@1.17.0:
+    resolution: {integrity: sha512-ak40ip3Q5hp9U45Dta4nKM1rmG1PhKO66JoQvR1jCdfqK8m/HWPxEhXC9LZT4VVenAUkNjkfnYCjrisX53rHPg==}
     engines: {node: ^20.19.0 || ^22.12.0 || >=23}
     hasBin: true
     peerDependencies:
@@ -1097,7 +1097,7 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.3
 
-  chrome-devtools-mcp@1.16.0: {}
+  chrome-devtools-mcp@1.17.0: {}
 
   content-disposition@0.5.4:
     dependencies:

@@ -82,7 +82,7 @@ browser-mcp/
 {
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "chrome-devtools-mcp": "1.16.0",
+    "chrome-devtools-mcp": "1.17.0",
     "express": "^4.22.3",
     "http-proxy-middleware": "^3.0.11",
     "playwright-core": "^1.66.0",
