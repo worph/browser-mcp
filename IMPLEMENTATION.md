@@ -152,7 +152,8 @@ services:
     build: .
     container_name: browser-mcp
     ports:
-      - "9746:9746"   # API + MCP + noVNC (under /vnc)
+      # Loopback only. The browser holds the logins: set AUTH_TOKEN before exposing it.
+      - "127.0.0.1:9746:9746"   # API + MCP + noVNC (under /vnc)
     shm_size: "2gb"   # Important: Chromium needs adequate shared memory
     environment:
       - VNC_RESOLUTION=1280x720x24

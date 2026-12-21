@@ -2,7 +2,7 @@
 
 A containerized browser environment exposing browser interaction as MCP tools, with a noVNC web viewer and REST API for programmatic control.
 
-Inspired by [appium-mcp](../appium-mcp) — same architecture pattern, swapping the Android emulator for a headed Chromium browser.
+Inspired by appium-mcp — same architecture pattern, swapping the Android emulator for a headed Chromium browser.
 
 ## Architecture
 
@@ -96,10 +96,13 @@ reading is exactly what the ownership model exists to prevent.
 `/frame` exists because this server drives the browser as well as showing it: ask where the captcha
 or the composer is, and point the view at it. A remote desktop can never answer that question.
 
-Every action takes an optional **`pageId`**. Without one it drives the first tab, exactly as it
-always has. With one it drives that tab, and answers **410** if it has gone rather than silently
-acting on somebody else's page — this browser is shared, and the tab you opened is not necessarily
-the tab that is first.
+The `/api/action` actions `click`, `hover`, `type`, `evaluate`, `getText`, `waitFor`, `press` and
+`exists` take an optional **`pageId`**, as do `/api/navigate`, `/api/evaluate` and
+`/api/screenshot?pageId=`. Without one they drive the first tab, exactly as they always have. With
+one they drive that tab, and answer **410** if it has gone rather than silently acting on somebody
+else's page — this browser is shared, and the tab you opened is not necessarily the tab that is
+first. `goBack`, `goForward`, `setViewport`, `/api/console` and `/api/cookies` take no `pageId`:
+one sent with them is ignored, and they act on the default page.
 
 ### Writing scripts for `/api/evaluate`
 
