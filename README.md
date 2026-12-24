@@ -170,6 +170,23 @@ when the point of the container is publishing to real sites. The display stays; 
 being the interface once screencast arrived. noVNC is now break-glass, for the things a per-tab
 stream structurally cannot show: Chrome's own UI, native dialogs, a file picker.
 
+> ⚠️ **Upgrading to the non-root image:** everything in the container, Chrome included, now runs as
+> uid/gid `1000` instead of root. A profile written by an older image belongs to root, and Chrome
+> cannot start on it until you change its owner. This applies to named volumes and bind mounts alike.
+> With the compose file here, once:
+>
+> ```bash
+> docker compose down
+> docker compose build
+> docker compose run --rm --no-deps --user root --entrypoint chown browser-mcp -R 1000:1000 /data/chrome-profile
+> docker compose up -d
+> ```
+>
+> For a bind mount, `sudo chown -R 1000:1000 <host directory>` does the same. Any other path you
+> point `CHROME_USER_DATA_DIR` or `CONFIG_PATH` at must be writable by uid `1000` too. New named
+> volumes need nothing; create a new bind-mount directory yourself and chown it before starting,
+> because Docker creates a missing one as root.
+>
 > ⚠️ **Upgrading to 1.1.8:** the image no longer declares `VOLUME ["/data/chrome-profile"]`, so
 > a deployment that mounts nothing there now gets a **cold profile on every container
 > recreate**. That is the intended default — a consumer who never asked for persistence should

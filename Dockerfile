@@ -20,6 +20,8 @@ FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac3
 ENV DEBIAN_FRONTEND=noninteractive
 ENV DISPLAY=:99
 ENV VNC_RESOLUTION=1280x720x24
+# Outside any home directory: root installs Chromium, the runtime user launches it.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 
 # Install system dependencies
 # Every package is pinned so two builds of the same commit get the same versions;
@@ -55,6 +57,11 @@ RUN curl -fsSL https://deb.nodesource.com/setup_26.x | bash - \
     && apt-get install -y nodejs=26.15.0-1nodesource1 \
     && rm -rf /var/lib/apt/lists/*
 
+# Everything in the container runs as this user (see USER below). The uid is fixed
+# because operators chown mounted profiles to it: changing it breaks their volumes.
+RUN groupadd --gid 1000 browser \
+    && useradd --uid 1000 --gid browser --create-home --shell /usr/sbin/nologin browser
+
 WORKDIR /app
 
 # Copy built files from builder
@@ -64,7 +71,7 @@ COPY --from=builder /app/package.json ./
 
 # Copy web UI, config, and the fluxbox window-manager rules
 COPY web/ ./web/
-COPY fluxbox/ /root/.fluxbox/
+COPY fluxbox/ /home/browser/.fluxbox/
 COPY config.example.json ./config.json
 COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 
@@ -77,6 +84,16 @@ RUN sed -i 's|<div id="noVNC_status_bar">|<div id="noVNC_status_bar" style="disp
     && sed -i 's|</head>|<style>html,body{margin:0;padding:0;overflow:hidden;width:100%;height:100%;background:#000;border-radius:0!important}</style></head>|' /usr/share/novnc/vnc_lite.html \
     && grep -q '<div id="noVNC_status_bar" style="display:none">' /usr/share/novnc/vnc_lite.html \
     && grep -q 'overflow:hidden;width:100%;height:100%;background:#000' /usr/share/novnc/vnc_lite.html
+
+# What the runtime user has to write: its home, the Chrome profile, and the config
+# file PUT /api/config rewrites. A new named volume mounted on the profile directory
+# takes its ownership from here. Xvfb cannot create /tmp/.X11-unix unless it is root.
+RUN mkdir -p /data/chrome-profile /tmp/.X11-unix \
+    && chmod 1777 /tmp/.X11-unix \
+    && chown -R browser:browser /home/browser /data /app/config.json
+
+# The `browser` user, by number so the host can tell it is not root.
+USER 1000:1000
 
 EXPOSE 9746
 
