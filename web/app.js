@@ -146,8 +146,8 @@ async function loadMcpInfo() {
       <p class="info-text" style="margin-top:8px;">Claude Desktop config:</p>
       <pre>${JSON.stringify(data.claudeConfig, null, 2)}</pre>
     `;
-  } catch {
-    // ignore
+  } catch (err) {
+    console.error("Failed to load MCP info:", err);
   }
 }
 
