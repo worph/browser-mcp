@@ -23,7 +23,7 @@
  */
 
 import type { CDPSession, Page } from "playwright-core";
-import type { WebSocket } from "ws";
+import { WebSocket } from "ws";
 
 /**
  * The fields of CDP's `Page.screencastFrame` payload this module reads.
@@ -209,7 +209,7 @@ export class ScreencastHub {
 
     // The watcher may have gone during the awaits above, in which case its
     // `close` has already fired and will not fire again.
-    if (socket.readyState >= 2) {
+    if (socket.readyState >= WebSocket.CLOSING) {
       await this.unsubscribe(pageId, socket);
       return;
     }
@@ -288,7 +288,7 @@ export class ScreencastHub {
 
     const image = Buffer.from(frame.data, "base64");
     for (const socket of stream.subscribers) {
-      if (socket.readyState !== 1) continue;
+      if (socket.readyState !== WebSocket.OPEN) continue;
       // `send` only queues: a watcher still holding a backlog gets this frame
       // dropped rather than appended, so a stalled link cannot grow the heap.
       if (socket.bufferedAmount > MAX_BUFFERED_BYTES) continue;

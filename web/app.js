@@ -118,12 +118,17 @@ async function takeScreenshot() {
 
 async function reloadPage() {
   try {
-    await fetch("/api/evaluate", {
+    const res = await fetch("/api/evaluate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ script: "location.reload()" }),
     });
-    loadStatus();
+    const data = await res.json();
+    if (res.ok) {
+      loadStatus();
+    } else {
+      alert("Error: " + (data.error || JSON.stringify(data)));
+    }
   } catch (err) {
     alert("Reload error: " + err);
   }

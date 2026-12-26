@@ -466,7 +466,12 @@ export function createApp(
         });
 
         void (async () => {
-          const page = await browserClient.pageFor(pageId).catch(() => undefined);
+          const page = await browserClient.pageFor(pageId).catch((err) => {
+            // Not a closed tab, which answers undefined: Chrome could not be
+            // started or attached to.
+            console.warn(`screencast could not resolve ${pageId}:`, err);
+            return undefined;
+          });
           if (!page) {
             // 410 in spirit: the tab has gone, and attaching to a different one
             // would show the watcher somebody else's work.

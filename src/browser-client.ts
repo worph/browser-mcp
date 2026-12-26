@@ -231,7 +231,9 @@ export class BrowserClient {
   async collectPage(pageId: string): Promise<boolean> {
     const page = await this.pageById(pageId);
     if (!page) return false;
-    await page.close().catch(() => {});
+    await page.close().catch((err) => {
+      console.warn(`Could not close page ${pageId}:`, err instanceof Error ? err.message : err);
+    });
     return true;
   }
 
