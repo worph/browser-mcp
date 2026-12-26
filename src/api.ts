@@ -466,24 +466,19 @@ export function createApp(
         });
 
         void (async () => {
-          const page = await browserClient.pageFor(pageId).catch((err) => {
-            // Not a closed tab, which answers undefined: Chrome could not be
-            // started or attached to.
-            console.warn(`screencast could not resolve ${pageId}:`, err);
-            return undefined;
-          });
-          if (!page) {
-            // 410 in spirit: the tab has gone, and attaching to a different one
-            // would show the watcher somebody else's work.
-            ws.close(4410, `page "${pageId}" is no longer open`);
-            return;
-          }
-
           try {
+            const page = await browserClient.pageFor(pageId);
+            if (!page) {
+              // 410 in spirit: the tab has gone, and attaching to a different one
+              // would show the watcher somebody else's work.
+              ws.close(4410, `page "${pageId}" is no longer open`);
+              return;
+            }
             await screencast.subscribe(pageId, page, ws);
           } catch (err) {
-            // The tab or Chrome went between resolving and attaching. Unhandled,
-            // this rejection would take the whole server down.
+            // Chrome could not be started or attached to, or it or the tab went
+            // between resolving and attaching. Unhandled, this rejection would
+            // take the whole server down.
             console.warn(`screencast attach failed on ${pageId}:`, err);
             ws.close(1011, "screencast could not start");
             return;

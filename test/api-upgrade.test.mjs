@@ -51,6 +51,29 @@ test("an upgrade to an unknown path is answered with 404 and closed", { timeout:
   assert.match(await rawUpgrade(port, "/nothing"), /^HTTP\/1\.1 404 /);
 });
 
+test("a screencast of a gone tab is closed with 4410", { timeout: 5000 }, async (t) => {
+  const port = await serve(t, { browserClient: { pageFor: async () => undefined } });
+
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/api/pages/p1/screencast`);
+  const [code] = await once(ws, "close");
+  assert.equal(code, 4410);
+});
+
+test("a screencast whose tab cannot be resolved is closed with 1011, not as a gone tab", { timeout: 5000 }, async (t) => {
+  const port = await serve(t, {
+    browserClient: {
+      pageFor: async () => {
+        throw new Error("Could not attach to Chrome");
+      },
+    },
+  });
+
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/api/pages/p1/screencast`);
+  const [code, reason] = await once(ws, "close");
+  assert.equal(code, 1011);
+  assert.equal(String(reason), "screencast could not start");
+});
+
 test("an invalid frame while the tab is still being resolved only closes that socket", { timeout: 5000 }, async (t) => {
   let resolvePage;
   const page = new Promise((resolve) => {

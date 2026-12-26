@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import { createApp } from "../dist/api.js";
-import { PageGoneError } from "../dist/browser-client.js";
+import { BrowserClient, PageGoneError } from "../dist/browser-client.js";
 
 /**
  * A tab that has gone answers 410 over REST — distinct from a server error,
@@ -10,9 +10,9 @@ import { PageGoneError } from "../dist/browser-client.js";
  * else's.
  */
 
-async function serve(browserClient) {
+async function serve(browserClient, pages = {}) {
   const mcpServer = { createRouter: () => express.Router() };
-  const { app } = createApp(mcpServer, browserClient, {}, {}, {});
+  const { app } = createApp(mcpServer, browserClient, {}, pages, {});
   const server = await new Promise((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
   });
@@ -55,6 +55,25 @@ test("any other failure is still a 500, not a 410", async () => {
   try {
     const { status } = await navigate(base, { url: "https://example.test/", pageId: "p1" });
     assert.equal(status, 500);
+  } finally {
+    server.close();
+  }
+});
+
+test("DELETE /api/pages/:id answers 500 and keeps the page when the tab fails to close", async () => {
+  const client = new BrowserClient({ beginCall: () => {}, endCall: () => {} });
+  client.pageById = async () => ({
+    close: async () => {
+      throw new Error("close failed");
+    },
+  });
+  const forgotten = [];
+  const { server, base } = await serve(client, { forget: (pageId) => forgotten.push(pageId) });
+  try {
+    const res = await fetch(`${base}/api/pages/p1`, { method: "DELETE" });
+    assert.equal(res.status, 500);
+    assert.match((await res.json()).error, /close failed/);
+    assert.deepEqual(forgotten, []);
   } finally {
     server.close();
   }
