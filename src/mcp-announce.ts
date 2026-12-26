@@ -74,8 +74,16 @@ export function createDiscoveryResponder({
   });
 
   socket.bind(listenPort, "0.0.0.0", () => {
-    socket.addMembership(MULTICAST_GROUP);
-    console.log(`Discovery responder listening on UDP :${listenPort} (multicast ${MULTICAST_GROUP}) for ${name}`);
+    let multicast = `multicast ${MULTICAST_GROUP}`;
+    try {
+      socket.addMembership(MULTICAST_GROUP);
+    } catch (err) {
+      // Thrown synchronously (e.g. ENODEV without a multicast-capable interface),
+      // so the "error" handler never sees it. Unicast and broadcast still work.
+      console.error(`Could not join multicast group ${MULTICAST_GROUP}:`, err instanceof Error ? err.message : err);
+      multicast = "no multicast";
+    }
+    console.log(`Discovery responder listening on UDP :${listenPort} (${multicast}) for ${name}`);
   });
 
   return socket;

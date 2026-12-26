@@ -21,6 +21,7 @@ import path from "path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import WebSocket from "ws";
 
 const nodeRequire = createRequire(__filename);
 
@@ -32,12 +33,17 @@ const CONNECTION_ERROR_RE =
  * Tool-result text signalling the underlying browser/target vanished. Covers
  * both Puppeteer/CDP phrasings and chrome-devtools-mcp's own connect-failure
  * message ("Could not connect to Chrome … Failed to fetch browser webSocket URL").
+ * Only a hint: the text can come from the page itself (evaluate_script returns
+ * the page's own exceptions), so confirm with isBrowserResponsive().
  */
 const BROWSER_GONE_RE =
   /target (page|closed)|session closed|protocol error|browser (has been|was) (closed|disconnected)|browser disconnected|websocket connection clos|no target with given id|connection closed|could not connect to chrome|chrome is not running|failed to fetch browser/i;
 
 /** MCP/transport errors that mean the call exceeded its time budget. */
 const TIMEOUT_ERROR_RE = /timed out|timeout|-32001/i;
+
+/** Time budget for confirming that Chrome still answers CDP. */
+const BROWSER_PROBE_TIMEOUT_MS = 5_000;
 
 export interface UpstreamClientOptions {
   /** CDP endpoint of the shared Chrome, e.g. http://127.0.0.1:9222 */
@@ -228,12 +234,47 @@ export class UpstreamClient {
     };
   }
 
-  /** Detect a tool result whose error text means the browser/target is gone. */
+  /** Detect a tool result whose error text suggests the browser/target is gone. */
   private isBrowserGoneResult(result: unknown): boolean {
     const r = result as { isError?: boolean; content?: Array<{ type?: string; text?: string }> };
     if (!r?.isError || !Array.isArray(r.content)) return false;
     const text = r.content.map((c) => c?.text ?? "").join(" ");
     return BROWSER_GONE_RE.test(text);
+  }
+
+  /**
+   * Does Chrome still answer CDP? Asks over the browser WebSocket, the one the
+   * child uses, because the HTTP endpoint alone can answer while that is stuck.
+   */
+  private async isBrowserResponsive(): Promise<boolean> {
+    const signal = AbortSignal.timeout(BROWSER_PROBE_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${this.browserUrl}/json/version`, { signal });
+      if (!res.ok) return false;
+      const { webSocketDebuggerUrl } = (await res.json()) as { webSocketDebuggerUrl?: string };
+      if (!webSocketDebuggerUrl) return false;
+      const ws = new WebSocket(webSocketDebuggerUrl);
+      return await new Promise<boolean>((resolve) => {
+        signal.addEventListener("abort", () => resolve(false), { once: true });
+        ws.on("open", () => ws.send(JSON.stringify({ id: 1, method: "Browser.getVersion" })));
+        ws.on("message", () => resolve(true));
+        ws.on("error", () => resolve(false));
+        ws.on("close", () => resolve(false));
+      }).finally(() => ws.terminate());
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Was the browser really lost under a call that started at `seen`? True if it
+   * was restarted since then, or if it does not answer now.
+   */
+  private async lostBrowser(seen: RecoverySnapshot): Promise<boolean> {
+    // Let an in-flight recovery settle first, so we don't probe halfway through it.
+    if (this.recovering) await this.recovering.catch(() => {});
+    if (this.restartCount !== seen.restarts) return true;
+    return !(await this.isBrowserResponsive());
   }
 
   /** Cached tool definitions (populated on first connect). */
@@ -268,7 +309,9 @@ export class UpstreamClient {
         undefined,
         { timeout: this.toolCallTimeoutMs }
       );
-      if (this.isBrowserGoneResult(result)) {
+      // A healthy Chrome means the error is the tool's own: restarting would
+      // destroy every client's tabs and repeat the call's side effects.
+      if (this.isBrowserGoneResult(result) && (await this.lostBrowser(seen))) {
         console.warn(`Tool "${name}" reported a dead browser; restarting Chrome and retrying once`);
         return await this.recoverAndRetry(name, args, true, seen);
       }

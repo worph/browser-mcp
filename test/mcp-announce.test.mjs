@@ -114,3 +114,16 @@ test("a discovery without ack still answers the full manifest", { skip }, async 
     socket.close();
   }
 });
+
+test("a host without multicast still answers unicast requests", async (t) => {
+  t.mock.method(dgram.Socket.prototype, "addMembership", () => {
+    throw new Error("addMembership ENODEV");
+  });
+  const socket = await responder();
+  try {
+    const manifest = JSON.parse((await ask(socket.address().port, { type: "manifest" })).toString());
+    assert.equal(manifest.name, "browser-mcp-test");
+  } finally {
+    socket.close();
+  }
+});
