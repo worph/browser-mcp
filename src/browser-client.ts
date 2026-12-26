@@ -5,6 +5,31 @@ import { ChromeManager } from "./chrome-manager";
 
 const MAX_CONSOLE_ENTRIES = 1000;
 
+/**
+ * Playwright gives `page.title()` and `page.evaluate()` no timeout of their own,
+ * so a page stuck in a script loop would hold the caller for ever.
+ */
+const TITLE_TIMEOUT_MS = 5_000;
+/** Same budget as the MCP surface's default TOOL_CALL_TIMEOUT_MS. */
+const EVALUATE_TIMEOUT_MS = 120_000;
+
+/** Settle with `work`, or reject once `ms` have passed. */
+async function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms}ms`)), ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function titleOf(page: Page): Promise<string> {
+  return withDeadline(page.title(), TITLE_TIMEOUT_MS, "page title");
+}
+
 /** A `goto` rejection that means the app redirected away mid-load — see navigate(). */
 function isRedirectedAway(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
@@ -28,6 +53,8 @@ export class BrowserClient {
   private readonly targetIds = new WeakMap<Page, string>();
   /** Pages that already feed `consoleLogs`, so a re-picked page is not listened to twice. */
   private readonly listenedPages = new WeakSet<Page>();
+  /** Title reads the status route has in flight, shared so polling a stuck page does not pile them up. */
+  private readonly statusTitles = new WeakMap<Page, Promise<string>>();
   /** The attach in flight, shared by concurrent callers so only one connection is opened. */
   private launching: Promise<void> | null = null;
   private chrome: ChromeManager;
@@ -159,7 +186,7 @@ export class BrowserClient {
     return {
       pageId: await this.targetIdOf(page),
       url: page.url(),
-      title: await page.title().catch(() => ""),
+      title: await titleOf(page).catch(() => ""),
     };
   }
 
@@ -203,6 +230,16 @@ export class BrowserClient {
     return this.browser !== null && this.browser.isConnected();
   }
 
+  /** The page's title read, joining the one already in flight if there is one. */
+  private statusTitle(page: Page): Promise<string> {
+    let reading = this.statusTitles.get(page);
+    if (!reading) {
+      reading = page.title().finally(() => this.statusTitles.delete(page));
+      this.statusTitles.set(page, reading);
+    }
+    return reading;
+  }
+
   async getStatusAsync(): Promise<BrowserStatus> {
     if (!this.isRunning() || !this.page) {
       return { running: false, url: null, title: null, viewport: null };
@@ -210,9 +247,9 @@ export class BrowserClient {
     const config = getConfig();
     let title: string | null = null;
     try {
-      title = await this.page.title();
+      title = await withDeadline(this.statusTitle(this.page), TITLE_TIMEOUT_MS, "page title");
     } catch {
-      // page may have navigated
+      // page may have navigated, or be too busy to answer
     }
     return {
       running: true,
@@ -330,7 +367,7 @@ export class BrowserClient {
       }
       for (const attempt of [0, 1]) {
         try {
-          return { url: page.url(), title: await page.title() };
+          return { url: page.url(), title: await titleOf(page) };
         } catch {
           if (attempt === 0) await page.waitForTimeout(1000);
         }
@@ -390,9 +427,10 @@ export class BrowserClient {
    */
   async evaluate(script: string, pageId?: string): Promise<unknown> {
     return this.withPage(async (page) => {
-      return await page.evaluate(
+      const result: Promise<unknown> = page.evaluate(
         `(() => { const __f = (${script}); return typeof __f === "function" ? __f() : __f })()`
       );
+      return await withDeadline(result, EVALUATE_TIMEOUT_MS, "evaluate");
     }, pageId);
   }
 
@@ -443,14 +481,14 @@ export class BrowserClient {
   async goBack(): Promise<{ url: string; title: string }> {
     return this.withPage(async (page) => {
       await page.goBack();
-      return { url: page.url(), title: await page.title() };
+      return { url: page.url(), title: await titleOf(page) };
     });
   }
 
   async goForward(): Promise<{ url: string; title: string }> {
     return this.withPage(async (page) => {
       await page.goForward();
-      return { url: page.url(), title: await page.title() };
+      return { url: page.url(), title: await titleOf(page) };
     });
   }
 

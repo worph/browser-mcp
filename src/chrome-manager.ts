@@ -374,6 +374,16 @@ export class ChromeManager {
     );
 
     this.proc = proc;
+    let spawnError: Error | null = null;
+    proc.on("error", (err) => {
+      if (proc.pid !== undefined) {
+        // It did start: this is a signal that could not be delivered. Keep the handle — see stop().
+        console.warn(`Chrome (pid ${proc.pid}) process error:`, err.message);
+        return;
+      }
+      spawnError = err;
+      if (this.proc === proc) this.proc = null;
+    });
     proc.on("exit", (code, signal) => {
       if (this.proc === proc) this.proc = null;
       this.lastExitCode = code;
@@ -397,6 +407,7 @@ export class ChromeManager {
         this.lastLaunchError = null;
         return;
       }
+      if (spawnError) throw spawnError;
       if (!this.isRunning()) throw new Error("Chrome exited during startup");
       await sleep(500);
     }

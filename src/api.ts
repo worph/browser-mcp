@@ -400,6 +400,12 @@ export function createApp(
 
   function attachWebSocket(server: http.Server): void {
     server.on("upgrade", (req, socket, head) => {
+      // Node hands the raw socket over with no listener of its own, so a client
+      // that resets the connection would otherwise take the server down.
+      socket.on("error", (err) => {
+        console.warn("WebSocket upgrade socket error:", err.message);
+      });
+
       const refused = checkAccess(req, access);
       if (refused) {
         refuseUpgrade(socket, refused);
@@ -412,8 +418,17 @@ export function createApp(
       }
 
       const match = req.url ? SCREENCAST_PATH.exec(req.url) : null;
-      if (!match) return;
-      const pageId = decodeURIComponent(match[1]);
+      if (!match) {
+        refuseUpgrade(socket, 404);
+        return;
+      }
+      let pageId: string;
+      try {
+        pageId = decodeURIComponent(match[1]);
+      } catch {
+        refuseUpgrade(socket, 400);
+        return;
+      }
 
       screencastSockets.handleUpgrade(req, socket, head, (ws) => {
         /**
@@ -433,13 +448,21 @@ export function createApp(
         };
 
         ws.on("message", (raw) => {
-          let message: InputMessage;
+          let message: unknown;
           try {
-            message = JSON.parse(String(raw)) as InputMessage;
+            message = JSON.parse(String(raw));
           } catch {
             return;
           }
-          deliver(message);
+          if (typeof message !== "object" || message === null) return;
+          if (typeof (message as { type?: unknown }).type !== "string") return;
+          deliver(message as InputMessage);
+        });
+
+        // Also before the awaits: a protocol violation while the tab is being
+        // resolved is an `error` event, fatal to the process if nobody listens.
+        ws.on("error", (err) => {
+          console.warn(`screencast socket error on ${pageId}:`, err.message);
         });
 
         void (async () => {

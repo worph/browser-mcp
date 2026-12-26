@@ -169,8 +169,16 @@ export class UpstreamClient {
       { capabilities: {} }
     );
 
-    await client.connect(transport);
-    const { tools } = await client.listTools();
+    let tools: Tool[];
+    try {
+      await client.connect(transport);
+      ({ tools } = await client.listTools());
+    } catch (err) {
+      // Nothing else holds a reference to this child yet, so stop it here or
+      // it outlives every later suspend(), reconnect and close().
+      await client.close().catch(() => {});
+      throw err;
+    }
 
     this.client = client;
     this.transport = transport;

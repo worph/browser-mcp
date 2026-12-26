@@ -47,3 +47,22 @@ test("env vars still win over the file's value for the same key", () => {
   assert.equal(config.pages.collector, "log");
   assert.equal(config.pages.ttlMs, 600000);
 });
+
+test("updateConfig keeps the nested keys a partial omits, in memory and on disk", async () => {
+  const { updateConfig, getConfig } = await import("../dist/config.js");
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({ browser: { cdpPort: 9333, userDataDir: "/custom/profile", idleTtlMs: 0, viewport: { width: 1000, height: 600 } } })
+  );
+  withEnv({}, () => loadConfig());
+
+  updateConfig({ browser: { defaultUrl: "https://example.test/", viewport: { width: 1400 } } });
+
+  for (const { browser } of [getConfig(), JSON.parse(fs.readFileSync(configPath, "utf-8"))]) {
+    assert.equal(browser.defaultUrl, "https://example.test/");
+    assert.equal(browser.cdpPort, 9333);
+    assert.equal(browser.userDataDir, "/custom/profile");
+    assert.equal(browser.idleTtlMs, 0);
+    assert.deepEqual(browser.viewport, { width: 1400, height: 600 });
+  }
+});

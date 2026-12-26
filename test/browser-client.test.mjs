@@ -218,3 +218,43 @@ test("navigate returns an empty title rather than failing when the title read ke
   assert.equal(page.calls.title, 2, "one retry, then give up");
   assert.deepEqual(page.calls.goto, [["https://app.example/", { waitUntil: "domcontentloaded" }]]);
 });
+
+/** A page whose main thread is stuck answers neither title() nor evaluate(). */
+function stuckPage() {
+  const page = fakePage("stuck");
+  page.titleReads = 0;
+  page.title = () => {
+    page.titleReads++;
+    return new Promise(() => {});
+  };
+  page.evaluate = () => new Promise(() => {});
+  return page;
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("status answers with a null title when the page is stuck, sharing one title read", { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = stuckPage();
+  const { client } = attachedClient({ page, pages: [page] });
+
+  const polls = [client.getStatusAsync(), client.getStatusAsync()];
+  await settle();
+  t.mock.timers.tick(5_000);
+  for (const status of await Promise.all(polls)) {
+    assert.equal(status.running, true);
+    assert.equal(status.title, null);
+  }
+  assert.equal(page.titleReads, 1);
+});
+
+test("evaluate rejects when the script never settles", { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = stuckPage();
+  const { client } = attachedClient({ page, pages: [page] });
+
+  const rejected = assert.rejects(client.evaluate("new Promise(() => {})"), /evaluate timed out/);
+  await settle();
+  t.mock.timers.tick(120_000);
+  await rejected;
+});

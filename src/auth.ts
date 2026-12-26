@@ -98,11 +98,12 @@ export function checkAccess(req: http.IncomingMessage, opts: AccessOptions): 401
   return opts.allowedHosts.includes(hostOf(req.headers.host)) ? null : 403;
 }
 
+const REFUSALS = { 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found" } as const;
+
 /** Refuse a WebSocket upgrade before anything is proxied or accepted. */
-export function refuseUpgrade(socket: Duplex, status: 401 | 403): void {
-  const text = status === 401 ? "Unauthorized" : "Forbidden";
+export function refuseUpgrade(socket: Duplex, status: keyof typeof REFUSALS): void {
   try {
-    socket.write(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    socket.write(`HTTP/1.1 ${status} ${REFUSALS[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   } finally {
     socket.destroy();
   }

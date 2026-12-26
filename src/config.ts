@@ -85,8 +85,26 @@ function saveConfig(config: AppConfig): void {
   console.log(`Config saved to ${CONFIG_PATH}`);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * `partial` over `current`, section by section, so an omitted nested key keeps
+ * its current value. Anything that is not an object replaces what was there and
+ * is left for the schema to judge.
+ */
+function mergeConfig(current: unknown, partial: unknown): unknown {
+  if (!isRecord(current) || !isRecord(partial)) return partial;
+  const merged = { ...current };
+  for (const [key, value] of Object.entries(partial)) {
+    merged[key] = mergeConfig(current[key], value);
+  }
+  return merged;
+}
+
 export function updateConfig(partial: Partial<AppConfig>): AppConfig {
-  const updated = AppConfigSchema.parse({ ..._config, ...partial });
+  const updated = AppConfigSchema.parse(mergeConfig(_config, partial));
   saveConfig(updated);
   return updated;
 }

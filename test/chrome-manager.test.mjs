@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { ChromeManager, isOurBrowserProcess } from "../dist/chrome-manager.js";
 
@@ -88,4 +91,24 @@ test("a process that has been signalled but has not exited is still running", as
 
   assert.equal(manager.isRunning(), true);
   assert.equal(manager.state().chrome, "running");
+});
+
+test("a binary that cannot be spawned is a counted launch failure, not a crash", { timeout: 10000 }, async (t) => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-mcp-chrome-"));
+  t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
+  const manager = new ChromeManager({
+    cdpPort: 1, // nothing listens here
+    viewport: { width: 1280, height: 800 },
+    startUrl: "about:blank",
+    executablePath: "/nonexistent/chrome",
+    idleTtlMs: 0,
+    userDataDir,
+    deviceScaleFactor: 1,
+  });
+
+  await assert.rejects(manager.ensureRunning(), /ENOENT/);
+  const state = manager.state();
+  assert.equal(state.chrome, "failing");
+  assert.equal(state.consecutiveLaunchFailures, 1);
+  assert.match(state.lastLaunchError, /ENOENT/);
 });
