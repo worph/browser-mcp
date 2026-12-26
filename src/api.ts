@@ -383,8 +383,11 @@ export function createApp(
 
   // Error handler
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-    console.error(err);
+  app.use((err: Error & { type?: string }, req: Request, res: Response, _next: NextFunction) => {
+    // Never the error object: a body that fails to parse is attached to it, and
+    // quoted in its message and stack, passwords and cookies included. Those
+    // errors carry a `type`, which says what went wrong without the content.
+    console.error(`${req.method} ${req.path} failed: ${err.type ?? err.stack}`);
     res.status(500).json({ error: err.message });
   });
 

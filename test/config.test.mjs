@@ -66,3 +66,25 @@ test("updateConfig keeps the nested keys a partial omits, in memory and on disk"
     assert.deepEqual(browser.viewport, { width: 1400, height: 600 });
   }
 });
+
+/** Chrome gets defaultUrl as a bare argument: a leading dash would make it a switch. */
+test("a defaultUrl Chrome would read as a switch is refused, from the API and from the file", async (t) => {
+  const { updateConfig, getConfig } = await import("../dist/config.js");
+  t.mock.method(console, "error", () => {});
+  fs.writeFileSync(configPath, JSON.stringify({}));
+  withEnv({}, () => loadConfig());
+
+  for (const defaultUrl of ["--renderer-cmd-prefix=x", "-x", " --renderer-cmd-prefix=x", "\n--renderer-cmd-prefix=x"]) {
+    fs.writeFileSync(configPath, JSON.stringify({}));
+    assert.throws(() => updateConfig({ browser: { defaultUrl } }), /must not start with/);
+    assert.equal(getConfig().browser.defaultUrl, "about:blank");
+    assert.equal(fs.readFileSync(configPath, "utf-8"), "{}");
+
+    fs.writeFileSync(configPath, JSON.stringify({ browser: { defaultUrl } }));
+    assert.throws(() => withEnv({}, () => loadConfig()), /must not start with/);
+  }
+
+  for (const defaultUrl of ["", "about:blank", "example.test", "https://example.test/a-b?c=--d"]) {
+    assert.equal(updateConfig({ browser: { defaultUrl } }).browser.defaultUrl, defaultUrl);
+  }
+});

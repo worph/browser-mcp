@@ -141,11 +141,14 @@ async function loadMcpInfo() {
     const res = await fetch("/api/mcp-server-info");
     const data = await res.json();
     el.innerHTML = `
-      <p class="info-text">Endpoint: <code>${data.httpUrl}</code></p>
+      <p class="info-text">Endpoint: <code></code></p>
       <p class="info-text" style="margin-top:4px;">${data.tools.length} tools available</p>
       <p class="info-text" style="margin-top:8px;">Claude Desktop config:</p>
-      <pre>${JSON.stringify(data.claudeConfig, null, 2)}</pre>
+      <pre></pre>
     `;
+    // Both carry the configured hostname, which is free text: never parse it as HTML.
+    el.querySelector("code").textContent = data.httpUrl;
+    el.querySelector("pre").textContent = JSON.stringify(data.claudeConfig, null, 2);
   } catch (err) {
     console.error("Failed to load MCP info:", err);
     el.innerHTML = `<p class="info-text">Failed to load MCP info</p>`;

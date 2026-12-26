@@ -3,7 +3,9 @@ import { z } from "zod";
 // ── Config Schemas ─────────────────────────────────────────────────────────
 
 const BrowserConfigSchema = z.object({
-  defaultUrl: z.string().default("about:blank"),
+  // Handed to Chrome as a bare command-line argument, where a leading dash (with
+  // or without whitespace before it) would make it a switch instead of a page.
+  defaultUrl: z.string().regex(/^(?!\s*-)/, "defaultUrl must not start with '-'").default("about:blank"),
   viewport: z.object({
     width: z.number().int().min(320).default(1280),
     height: z.number().int().min(240).default(720),
