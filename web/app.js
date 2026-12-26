@@ -136,10 +136,10 @@ async function reloadPage() {
 
 // MCP info
 async function loadMcpInfo() {
+  const el = document.getElementById("mcp-info");
   try {
     const res = await fetch("/api/mcp-server-info");
     const data = await res.json();
-    const el = document.getElementById("mcp-info");
     el.innerHTML = `
       <p class="info-text">Endpoint: <code>${data.httpUrl}</code></p>
       <p class="info-text" style="margin-top:4px;">${data.tools.length} tools available</p>
@@ -148,6 +148,7 @@ async function loadMcpInfo() {
     `;
   } catch (err) {
     console.error("Failed to load MCP info:", err);
+    el.innerHTML = `<p class="info-text">Failed to load MCP info</p>`;
   }
 }
 
