@@ -113,7 +113,7 @@ async function main(): Promise<void> {
             continue;
           }
           console.log(`[collector] closing ${what}`);
-          await browserClient.closePage(page.pageId).catch(() => {});
+          await browserClient.collectPage(page.pageId).catch(() => {});
           pages.forget(page.pageId);
         }
       } catch (err) {

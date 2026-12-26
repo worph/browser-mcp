@@ -45,7 +45,12 @@ function fakeContext(pages) {
 
 /** A client already attached to a fake browser; launch() is a recorded no-op. */
 function attachedClient({ page, pages }) {
-  const client = new BrowserClient({ ensureRunning: async () => {} });
+  const activity = { begun: 0, ended: 0 };
+  const client = new BrowserClient({
+    ensureRunning: async () => {},
+    beginCall: () => activity.begun++,
+    endCall: () => activity.ended++,
+  });
   const launches = [];
   client.browser = { isConnected: () => true, close: async () => {} };
   client.context = fakeContext(pages);
@@ -53,7 +58,7 @@ function attachedClient({ page, pages }) {
   client.launch = async () => {
     launches.push(true);
   };
-  return { client, launches };
+  return { client, launches, activity };
 }
 
 test("an unknown pageId is refused with PageGoneError, never run on the current page", async () => {
@@ -257,4 +262,70 @@ test("evaluate rejects when the script never settles", { timeout: 5000 }, async 
   await settle();
   t.mock.timers.tick(120_000);
   await rejected;
+});
+
+/**
+ * The idle reaper only spares a Chrome it knows is in use, and launch() reports
+ * nothing once attached: each operation has to say so itself.
+ */
+test("an action on an attached browser is held as activity until it settles", async () => {
+  const page = fakePage("current");
+  const { client, activity } = attachedClient({ page, pages: [page] });
+  let finish;
+  page.evaluate = () => new Promise((resolve) => (finish = resolve));
+
+  const running = client.evaluate("1");
+  await settle();
+  assert.deepEqual(activity, { begun: 1, ended: 0 });
+  finish(1);
+  await running;
+  assert.deepEqual(activity, { begun: 1, ended: 1 });
+
+  await assert.rejects(client.evaluate("1", "nope"), PageGoneError);
+  assert.deepEqual(activity, { begun: 2, ended: 2 }, "a failed action releases its hold");
+});
+
+test("tab and cookie operations count as activity", async () => {
+  const page = fakePage("current");
+  page.close = async () => {};
+  page.title = async () => "T";
+  const { client, activity } = attachedClient({ page, pages: [page] });
+  Object.assign(client.context, {
+    newPage: async () => page,
+    cookies: async () => [],
+    addCookies: async () => {},
+    clearCookies: async () => {},
+  });
+
+  await client.newPage();
+  await client.pageFor("current");
+  await client.closePage("current");
+  await client.getCookies();
+  await client.setCookies([]);
+  await client.clearCookies();
+  assert.deepEqual(activity, { begun: 6, ended: 6 });
+});
+
+test("status polls and the page collector do not count as activity", async () => {
+  const page = fakePage("current");
+  page.close = async () => {};
+  page.title = async () => "T";
+  const { client, activity } = attachedClient({ page, pages: [page] });
+
+  await client.getStatusAsync();
+  assert.equal(await client.collectPage("current"), true);
+  assert.deepEqual(activity, { begun: 0, ended: 0 });
+});
+
+test("a call that never settles stops holding off the reaper", { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = fakePage("stuck");
+  page.locator = () => ({ count: () => new Promise(() => {}) });
+  const { client, activity } = attachedClient({ page, pages: [page] });
+
+  void client.exists("#x");
+  await settle();
+  assert.deepEqual(activity, { begun: 1, ended: 0 });
+  t.mock.timers.tick(10 * 60_000);
+  assert.deepEqual(activity, { begun: 1, ended: 1 });
 });

@@ -5,8 +5,9 @@
  * TTL: after a configurable period with no MCP/REST activity we kill Chrome to
  * reclaim RSS, and respawn it on demand the next time someone uses the server.
  * Both the MCP surface (via UpstreamClient.ensureBrowser) and the REST/web-UI
- * surface (via BrowserClient.launch) funnel through ensureRunning(), so any use
- * both wakes Chrome and counts as activity.
+ * surface (via BrowserClient.launch) funnel through ensureRunning() to wake
+ * Chrome, and both wrap their operations in beginCall()/endCall() so that any
+ * use counts as activity, including on a browser that is already attached.
  */
 
 import { spawn, ChildProcess } from "child_process";

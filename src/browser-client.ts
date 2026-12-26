@@ -12,6 +12,11 @@ const MAX_CONSOLE_ENTRIES = 1000;
 const TITLE_TIMEOUT_MS = 5_000;
 /** Same budget as the MCP surface's default TOOL_CALL_TIMEOUT_MS. */
 const EVALUATE_TIMEOUT_MS = 120_000;
+/**
+ * How long one call may hold off the idle reaper. Some Playwright calls have no
+ * timeout, so a stuck page would otherwise keep Chrome alive for ever.
+ */
+const MAX_CALL_HOLD_MS = 10 * 60_000;
 
 /** Settle with `work`, or reject once `ms` have passed. */
 async function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
@@ -61,6 +66,30 @@ export class BrowserClient {
 
   constructor(chrome: ChromeManager) {
     this.chrome = chrome;
+  }
+
+  /**
+   * Count `work` as activity, so the idle reaper leaves Chrome alone meanwhile.
+   *
+   * For callers' operations only: status polls and the page collector must not
+   * go through here, or they would keep an idle Chrome alive.
+   */
+  private async inUse<T>(work: () => Promise<T>): Promise<T> {
+    let held = true;
+    const release = () => {
+      if (!held) return;
+      held = false;
+      this.chrome.endCall();
+    };
+    this.chrome.beginCall();
+    const timer = setTimeout(release, MAX_CALL_HOLD_MS);
+    timer.unref?.();
+    try {
+      return await work();
+    } finally {
+      clearTimeout(timer);
+      release();
+    }
   }
 
   async launch(): Promise<void> {
@@ -163,11 +192,15 @@ export class BrowserClient {
    * screencast hub attaches a CDP session to it, and `/frame` measures it.
    */
   async pageFor(pageId: string): Promise<Page | undefined> {
-    return this.pageById(pageId);
+    return this.inUse(() => this.pageById(pageId));
   }
 
   /** Open a tab of one's own, rather than sharing whatever is first. */
   async newPage(url?: string): Promise<{ pageId: string; url: string; title: string }> {
+    return this.inUse(() => this.openPage(url));
+  }
+
+  private async openPage(url?: string): Promise<{ pageId: string; url: string; title: string }> {
     await this.launch();
     const page = await this.context!.newPage();
     if (url) {
@@ -191,6 +224,11 @@ export class BrowserClient {
   }
 
   async closePage(pageId: string): Promise<boolean> {
+    return this.inUse(() => this.collectPage(pageId));
+  }
+
+  /** Close a tab for the page collector: housekeeping, so not counted as activity. */
+  async collectPage(pageId: string): Promise<boolean> {
     const page = await this.pageById(pageId);
     if (!page) return false;
     await page.close().catch(() => {});
@@ -274,6 +312,11 @@ export class BrowserClient {
     });
   }
 
+  /** Run a caller's action on a page, counted as activity for as long as it takes. */
+  private async withPage<T>(fn: (page: Page) => Promise<T>, pageId?: string): Promise<T> {
+    return this.inUse(() => this.runOnPage(fn, pageId));
+  }
+
   /**
    * Run against the working page, re-resolving it if it has gone.
    *
@@ -283,7 +326,7 @@ export class BrowserClient {
    * forever — `launch()` early-returns while the browser is still connected,
    * so every later call threw until Chrome itself restarted.
    */
-  private async withPage<T>(fn: (page: Page) => Promise<T>, pageId?: string): Promise<T> {
+  private async runOnPage<T>(fn: (page: Page) => Promise<T>, pageId?: string): Promise<T> {
     if (pageId) {
       const page = await this.pageById(pageId);
       if (!page) throw new PageGoneError(pageId);
@@ -504,9 +547,9 @@ export class BrowserClient {
   }
 
   async getCookies(): Promise<unknown[]> {
-    if (!this.context) throw new Error("Browser not launched");
-    const cookies = await this.context.cookies();
-    return cookies;
+    const context = this.context;
+    if (!context) throw new Error("Browser not launched");
+    return this.inUse(() => context.cookies());
   }
 
   async setCookies(cookies: Array<{
@@ -520,14 +563,16 @@ export class BrowserClient {
     secure?: boolean;
     sameSite?: "Strict" | "Lax" | "None";
   }>): Promise<{ success: true }> {
-    if (!this.context) throw new Error("Browser not launched");
-    await this.context.addCookies(cookies);
+    const context = this.context;
+    if (!context) throw new Error("Browser not launched");
+    await this.inUse(() => context.addCookies(cookies));
     return { success: true as const };
   }
 
   async clearCookies(): Promise<{ success: true }> {
-    if (!this.context) throw new Error("Browser not launched");
-    await this.context.clearCookies();
+    const context = this.context;
+    if (!context) throw new Error("Browser not launched");
+    await this.inUse(() => context.clearCookies());
     return { success: true as const };
   }
 }
