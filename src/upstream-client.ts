@@ -54,13 +54,6 @@ export interface UpstreamClientOptions {
    * it" that previously unwedged long runs.
    */
   restartBrowser?: () => Promise<void>;
-  /**
-   * Per-tool-call hard timeout (ms). A CDP op that wedges is aborted and
-   * recovered instead of hanging until the upstream Beacon tears down the whole
-   * agent session (which surfaces as an unhandled TaskGroup error). Defaults to
-   * env TOOL_CALL_TIMEOUT_MS or 120000.
-   */
-  toolCallTimeoutMs?: number;
 }
 
 /** Recovery counters observed when a tool call started. */
@@ -99,7 +92,13 @@ export class UpstreamClient {
   private readonly browserUrl: string;
   private readonly ensureBrowser?: () => Promise<void>;
   private readonly restartBrowser?: () => Promise<void>;
-  private readonly toolCallTimeoutMs: number;
+  /**
+   * Per-tool-call hard timeout (ms). A CDP op that wedges is aborted and
+   * recovered instead of hanging until the upstream Beacon tears down the whole
+   * agent session (which surfaces as an unhandled TaskGroup error). Set by env
+   * TOOL_CALL_TIMEOUT_MS, default 120000.
+   */
+  private readonly toolCallTimeoutMs: number = Number(process.env.TOOL_CALL_TIMEOUT_MS) || 120_000;
   private client: Client | null = null;
   private transport: StdioClientTransport | null = null;
   private tools: Tool[] = [];
@@ -115,8 +114,6 @@ export class UpstreamClient {
     this.browserUrl = options.browserUrl;
     this.ensureBrowser = options.ensureBrowser;
     this.restartBrowser = options.restartBrowser;
-    this.toolCallTimeoutMs =
-      options.toolCallTimeoutMs ?? (Number(process.env.TOOL_CALL_TIMEOUT_MS) || 120_000);
   }
 
   /** Connect (idempotent). Safe to call repeatedly; concurrent calls share one attempt. */

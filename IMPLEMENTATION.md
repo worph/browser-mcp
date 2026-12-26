@@ -158,7 +158,6 @@ services:
     environment:
       - VNC_RESOLUTION=1280x720x24
       - BEACON_DISCOVERY_PORT=${BEACON_DISCOVERY_PORT:-0}
-      - MCP_PORT=9746
     volumes:
       - chrome-profile:/data/chrome-profile
     restart: unless-stopped

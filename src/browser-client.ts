@@ -372,14 +372,9 @@ export class BrowserClient {
     }, pageId);
   }
 
-  async screenshot(selector?: string, fullPage?: boolean, pageId?: string): Promise<string> {
+  async screenshot(pageId?: string): Promise<string> {
     return this.withPage(async (page) => {
-      let buffer: Buffer;
-      if (selector) {
-        buffer = await page.locator(selector).screenshot();
-      } else {
-        buffer = await page.screenshot({ fullPage: fullPage ?? false });
-      }
+      const buffer = await page.screenshot({ fullPage: false });
       return buffer.toString("base64");
     }, pageId);
   }
@@ -445,38 +440,34 @@ export class BrowserClient {
     }, pageId);
   }
 
-  async goBack(pageId?: string): Promise<{ url: string; title: string }> {
+  async goBack(): Promise<{ url: string; title: string }> {
     return this.withPage(async (page) => {
       await page.goBack();
       return { url: page.url(), title: await page.title() };
-    }, pageId);
+    });
   }
 
-  async goForward(pageId?: string): Promise<{ url: string; title: string }> {
+  async goForward(): Promise<{ url: string; title: string }> {
     return this.withPage(async (page) => {
       await page.goForward();
       return { url: page.url(), title: await page.title() };
-    }, pageId);
+    });
   }
 
-  async setViewport(width: number, height: number, pageId?: string): Promise<{ width: number; height: number }> {
+  async setViewport(width: number, height: number): Promise<{ width: number; height: number }> {
     return this.withPage(async (page) => {
       await page.setViewportSize({ width, height });
       return { width, height };
-    }, pageId);
+    });
   }
 
-  getConsoleLogs(clear?: boolean): ConsoleEntry[] {
-    const logs = [...this.consoleLogs];
-    if (clear) {
-      this.consoleLogs = [];
-    }
-    return logs;
+  getConsoleLogs(): ConsoleEntry[] {
+    return [...this.consoleLogs];
   }
 
-  async getCookies(urls?: string[]): Promise<unknown[]> {
+  async getCookies(): Promise<unknown[]> {
     if (!this.context) throw new Error("Browser not launched");
-    const cookies = await this.context.cookies(urls);
+    const cookies = await this.context.cookies();
     return cookies;
   }
 

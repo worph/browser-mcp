@@ -11,7 +11,6 @@ services:
       - VNC_RESOLUTION=1280x720x24
       # Beacon MCP discovery (UDP). Off by default; set to 9099 to enable.
       - BEACON_DISCOVERY_PORT=${BEACON_DISCOVERY_PORT:-0}
-      - MCP_PORT=9746
       # Bearer token required on every route but /api/health. Unset: only
       # requests whose Host is localhost/127.0.0.1/browser-mcp/ALLOWED_HOSTS.
       - AUTH_TOKEN=${AUTH_TOKEN:-}

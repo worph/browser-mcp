@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // ── Config Schemas ─────────────────────────────────────────────────────────
 
-export const BrowserConfigSchema = z.object({
+const BrowserConfigSchema = z.object({
   defaultUrl: z.string().default("about:blank"),
   viewport: z.object({
     width: z.number().int().min(320).default(1280),
@@ -36,9 +36,9 @@ export const BrowserConfigSchema = z.object({
  * which is how you find out whether a busy instance actually leaks before
  * acting on it; `on` collects.
  */
-export const PageCollectorModeSchema = z.enum(["off", "log", "on"]);
+const PageCollectorModeSchema = z.enum(["off", "log", "on"]);
 
-export const ScreencastConfigSchema = z.object({
+const ScreencastConfigSchema = z.object({
   // Capped rather than native: a retina destination would otherwise stream
   // four times the pixels for no more legibility.
   quality: z.number().int().min(1).max(100).default(60),
@@ -49,13 +49,13 @@ export const ScreencastConfigSchema = z.object({
   keepMs: z.number().int().min(10_000).default(120_000),
 });
 
-export const PagesConfigSchema = z.object({
+const PagesConfigSchema = z.object({
   collector: PageCollectorModeSchema.default("off"),
   // How long a tab must sit unchanged before it is fair game.
   ttlMs: z.number().int().min(60_000).default(30 * 60 * 1000),
 });
 
-export const VncConfigSchema = z.object({
+const VncConfigSchema = z.object({
   resolution: z.string().default("1280x720x24"),
 });
 

@@ -75,7 +75,7 @@ export function loadConfig(): AppConfig {
   }
 }
 
-export function saveConfig(config: AppConfig): void {
+function saveConfig(config: AppConfig): void {
   _config = config;
   const dir = path.dirname(CONFIG_PATH);
   if (!fs.existsSync(dir)) {

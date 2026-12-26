@@ -38,7 +38,7 @@ export function accessOptionsFromEnv(hostname: string, env: NodeJS.ProcessEnv = 
 }
 
 /** The host part of a Host header, without port or IPv6 brackets. */
-export function hostOf(header: string | undefined): string {
+function hostOf(header: string | undefined): string {
   if (!header) return "";
   const h = header.trim().toLowerCase();
   if (h.startsWith("[")) {

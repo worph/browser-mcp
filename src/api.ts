@@ -283,8 +283,6 @@ export function createApp(
   app.get("/api/screenshot", async (req: Request, res: Response) => {
     try {
       const base64 = await browserClient.screenshot(
-        undefined,
-        undefined,
         typeof req.query.pageId === "string" ? req.query.pageId : undefined
       );
       const buffer = Buffer.from(base64, "base64");
