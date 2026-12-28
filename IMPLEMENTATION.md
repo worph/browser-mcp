@@ -61,10 +61,11 @@ browser-mcp/
 ├── tsconfig.json
 ├── config.example.json
 ├── supervisord.conf
-├── web/                     # noVNC customization (optional)
+├── web/                     # Web UI served at / (status, navigation, config, MCP info, noVNC)
 └── src/
     ├── index.ts             # Entry point — starts Express + MCP
     ├── api.ts               # Express REST routes
+    ├── auth.ts              # Access control: AUTH_TOKEN, ALLOWED_HOSTS
     ├── browser-client.ts    # Playwright attached to Chrome over CDP
     ├── chrome-manager.ts    # Spawns Chrome: lazy start, idle reaper
     ├── upstream-client.ts   # chrome-devtools-mcp child the MCP surface proxies to
@@ -140,7 +141,7 @@ The REST API is a separate Playwright surface for non-LLM consumers, not a mirro
 - JSON request/response
 - `GET /api/health` used as health check endpoint (the Dockerfile `HEALTHCHECK`)
 - Screenshot endpoint returns PNG binary with `image/png` content type
-- Error responses follow `{ error: string, details?: string }` format
+- Error responses are generally `{ error: string }`. Navigate, action, evaluate and screenshot calls whose `pageId` has gone answer 410 with `{ error, pageId }`; an invalid `PUT /api/config` answers 400 with the array of zod issues as `error`
 
 ## Docker Compose
 

@@ -14,11 +14,12 @@ Inspired by appium-mcp — same architecture pattern, swapping the Android emula
 │  ├── Xvfb :99            (virtual display)  │
 │  ├── x11vnc              (VNC server)       │
 │  ├── noVNC/websockify    (web VNC client)   │
-│  ├── Chromium            (headed browser)   │
+│  ├── fluxbox             (window manager)   │
 │  └── Node.js server                         │
 │      ├── Express REST API     (:9746)       │
 │      ├── MCP Streamable HTTP  (:9746/mcp)   │
-│      └── Playwright connection              │
+│      ├── Playwright connection              │
+│      └── Chromium (spawned on first use)    │
 │                                             │
 │  Port: 9746 (API + MCP + noVNC at /vnc)    │
 └─────────────────────────────────────────────┘
@@ -56,9 +57,9 @@ docker compose up -d
 | `GET` | `/api/screenshot` | Capture current page screenshot |
 | `POST` | `/api/evaluate` | Execute JavaScript in page context |
 | `GET` | `/api/console` | Retrieve console log entries |
-| `GET` | `/api/cookies` | Get cookies for current page |
+| `GET` | `/api/cookies` | Get all cookies in the browser, for every site |
 | `POST` | `/api/cookies` | Set cookies |
-| `DELETE` | `/api/cookies` | Clear cookies |
+| `DELETE` | `/api/cookies` | Clear all cookies in the browser — **signs it out of every site** |
 | `POST` | `/api/pages` | Open a tab of your own — `{ owner, url }` → `{ pageId }` |
 | `GET` | `/api/pages` | Every tab Chrome has, with owner, idle time and any hold |
 | `POST` | `/api/pages/:id/keep` | Hold a tab open — "a human is looking at this". Optional `{ ttlMs }`, default 15 min |
@@ -83,7 +84,14 @@ Input goes back over the same socket:
 {"type":"mouse","action":"mousePressed","x":640,"y":400}
 {"type":"key","action":"char","key":"a","text":"a"}
 {"type":"wheel","x":10,"y":10,"deltaX":0,"deltaY":240}
+{"type":"text","text":"pasted in one operation"}
+{"type":"touch","action":"touchStart","x":640,"y":400}
+{"type":"viewport","width":390,"height":844,"deviceScaleFactor":2,"mobile":true}
 ```
+
+The other `touch` actions are `touchMove` and `touchEnd`. `viewport` lays the page out for the
+watcher's screen (`deviceScaleFactor` and `mobile` are optional); it changes the tab for everyone
+watching it, and is cleared when the last watcher leaves.
 
 Coordinates are in **page space** — the client scales them, because the server has no idea how big
 anyone's canvas is and several people may be watching the same tab at once.
@@ -102,7 +110,8 @@ The `/api/action` actions `click`, `hover`, `type`, `evaluate`, `getText`, `wait
 one they drive that tab, and answer **410** if it has gone rather than silently acting on somebody
 else's page — this browser is shared, and the tab you opened is not necessarily the tab that is
 first. `goBack`, `goForward`, `setViewport`, `/api/console` and `/api/cookies` take no `pageId`:
-one sent with them is ignored, and they act on the default page.
+one sent with them is ignored. The first four act on the default page; `/api/cookies` acts on the
+whole browser context, which every tab shares.
 
 ### Writing scripts for `/api/evaluate`
 
@@ -119,22 +128,27 @@ empty result, with no error anywhere. The wrapper now invokes what it is given i
 
 ## MCP Tools
 
+`/mcp` exposes the tool surface of the bundled `chrome-devtools-mcp`, unchanged. Among its tools:
+
 | Tool | Description |
 |------|-------------|
-| `navigate` | Navigate to a URL |
-| `click` | Click an element by selector |
-| `type` | Type text into an element |
-| `screenshot` | Capture page screenshot (returned as base64) |
-| `evaluate` | Run JavaScript in the page |
-| `get_text` | Extract text content from an element |
-| `get_page_content` | Get full page HTML |
-| `wait_for` | Wait for a selector to appear |
-| `go_back` / `go_forward` | Browser history navigation |
-| `set_viewport` | Change browser viewport size |
-| `get_console_logs` | Retrieve browser console output |
-| `pdf` | Generate PDF of current page |
-| `press` | Press a key or combination — `Enter`, `Escape`, `Control+V` |
-| `exists` | Whether a selector matches, without waiting for it |
+| `list_pages` | List the open tabs, with the `pageId` most other tools require |
+| `new_page` | Open a new tab and load a URL |
+| `select_page` | Select a tab as the context for later calls |
+| `navigate_page` | Go to a URL, or back, forward or reload |
+| `take_snapshot` | Text snapshot of the page, giving each element the `uid` that `click` and `fill` take |
+| `click` | Click an element by `uid` |
+| `fill` | Fill an input or text area, or choose a `<select>` option, by `uid` |
+| `type_text` | Type text into the focused input |
+| `press_key` | Press a key or combination — `Enter`, `Escape`, `Control+V` |
+| `wait_for` | Wait for any of a list of texts to appear |
+| `take_screenshot` | Capture a screenshot of the page or an element |
+| `evaluate_script` | Run JavaScript in the page |
+| `resize_page` | Change the page dimensions |
+| `list_console_messages` | List console messages since the last navigation |
+| `list_network_requests` | List network requests since the last navigation |
+
+`GET /api/mcp-server-info` returns the full live list.
 
 ## Configuration
 
@@ -225,19 +239,23 @@ Configuration via `config.json`:
 
 ```json
 {
+  "port": 9746,
+  "hostname": "browsermcp",
   "browser": {
     "defaultUrl": "about:blank",
-    "viewport": { "width": 1280, "height": 720 }
-  },
-  "server": {
-    "port": 9746
+    "viewport": { "width": 1280, "height": 720 },
+    "autoLaunch": false,
+    "cdpPort": 9222,
+    "idleTtlMs": 7200000
   },
   "vnc": {
-    "port": 6080,
     "resolution": "1280x720x24"
   }
 }
 ```
+
+The display size comes from the `VNC_RESOLUTION` environment variable; changing `vnc.resolution` in
+the file does not resize it.
 
 ## Claude Code MCP Setup
 
@@ -253,9 +271,9 @@ claude mcp add --scope user --transport http browser-mcp http://localhost:9746/m
 claude mcp add --scope project --transport http browser-mcp http://localhost:9746/mcp
 ```
 
-> If calling from another container on the `mcp-network`, use the container hostname instead:
+> If calling from another container on the `mcp-network`, use the container name instead:
 > ```bash
-> claude mcp add --scope user --transport http browser-mcp http://browsermcp:9746/mcp
+> claude mcp add --scope user --transport http browser-mcp http://browser-mcp:9746/mcp
 > ```
 
 ### Beacon MCP discovery
