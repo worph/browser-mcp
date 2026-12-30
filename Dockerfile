@@ -24,37 +24,36 @@ ENV VNC_RESOLUTION=1280x720x24
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 
 # Install system dependencies
-# Every package is pinned so two builds of the same commit get the same versions;
-# novnc in particular, because the noVNC patch below edits its vnc_lite.html.
-# Packages from jammy-updates/jammy-security are superseded when Ubuntu ships a
-# new update: bump the pin then (`apt-cache policy <pkg>` shows the candidate).
+# Versions are not pinned: Ubuntu removes a superseded version from its archive,
+# so a pin breaks the build at the next update and holds back security fixes.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    xvfb=2:21.1.4-2ubuntu1.7~22.04.16 \
-    x11vnc=0.9.16-8 \
-    novnc=1:1.0.0-5 \
-    python3-novnc=1:1.0.0-5 \
-    websockify=0.10.0+dfsg1-2build1 \
-    fluxbox=1.3.5-2.1 \
-    supervisor=4.2.1-1ubuntu1 \
-    ca-certificates=20261130ubuntu0.22.04.1 \
-    curl=7.81.0-1ubuntu1.30 \
-    fonts-liberation=1:1.07.4-11 \
-    libnss3=2:3.98-0ubuntu0.22.04.5 \
-    libatk-bridge2.0-0=2.38.0-3 \
-    libdrm2=2.4.113-2~ubuntu0.22.04.1 \
-    libxcomposite1=1:0.4.5-1build2 \
-    libxdamage1=1:1.1.5-2build2 \
-    libxrandr2=2:1.5.2-1build1 \
-    libgbm1=23.2.1-1ubuntu3.1~22.04.4 \
-    libasound2=1.2.6.1-1ubuntu1.4 \
-    libpangocairo-1.0-0=1.50.6+ds-2ubuntu1.1 \
-    libgtk-3-0=3.24.33-1ubuntu2.2 \
-    libxshmfence1=1.3-1build4 \
+    xvfb \
+    x11vnc \
+    novnc \
+    python3-novnc \
+    websockify \
+    fluxbox \
+    supervisor \
+    ca-certificates \
+    curl \
+    fonts-liberation \
+    libnss3 \
+    libatk-bridge2.0-0 \
+    libdrm2 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxrandr2 \
+    libgbm1 \
+    libasound2 \
+    libpangocairo-1.0-0 \
+    libgtk-3-0 \
+    libxshmfence1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Node.js 26 (pinned: the nodesource repository keeps older 26.x builds)
+# Install the latest Node.js 26. The major is named so that a failed nodesource setup
+# fails the build instead of installing the Node 12 that Ubuntu ships.
 RUN curl -fsSL https://deb.nodesource.com/setup_26.x | bash - \
-    && apt-get install -y nodejs=26.15.0-1nodesource1 \
+    && apt-get install -y "nodejs=26.*" \
     && rm -rf /var/lib/apt/lists/*
 
 # Everything in the container runs as this user (see USER below). The uid is fixed
